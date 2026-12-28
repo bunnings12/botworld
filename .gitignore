@@ -1,0 +1,10 @@
+node_modules/
+data/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+art/__pycache__/
+art/*.blend1
+art/raw/
