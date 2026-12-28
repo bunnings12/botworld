@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BotWorld V1.2</title>
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link rel="icon" href="botworld.png" type="image/png" />
+    <link rel="stylesheet" href="/vendor/highlight/styles/github-dark.min.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="room" aria-hidden="true">
+      <div class="window-glow"></div>
+      <div class="floor-plane"></div>
+    </div>
+    <div class="grain" aria-hidden="true"></div>
+    <div class="app" id="app">
+      <header class="topbar">
+        <button class="brand" id="home-btn" type="button" title="Back to the office">
+          <img src="botworld.png" alt="" width="36" height="36" />
+          <span>
+            <strong>BotWorld <span class="ver">v1.2</span></strong>
+            <em>night shift</em>
+          </span>
+        </button>
+        <div class="top-status">
+          <span class="pill" id="ollama-status">Checking Ollama…</span>
+          <span class="pill quiet" id="gpu-status">Local GPU</span>
+        </div>
+        <div class="top-actions">
+          <button class="btn btn-ghost" id="tasks-btn" type="button" aria-expanded="false" aria-controls="tasks-panel">Tasks</button>
+          <button class="btn btn-ghost" id="team-btn" type="button" aria-expanded="false" aria-controls="roster">Team</button>
+          <button class="btn btn-primary" id="hire-btn" type="button">Hire a bot</button>
+          <button class="btn btn-ghost" id="quit-btn" type="button">Quit BotWorld</button>
+        </div>
+      </header>
+
+      <div class="banners">
+        <div class="banner hidden" id="notice" role="alert"></div>
+        <div class="banner hidden" id="banner" role="status"></div>
+      </div>
+
+      <div class="stage-wrap">
+      <section class="lobby" id="lobby-view">
+        <canvas id="office-canvas" aria-label="BotWorld office"></canvas>
+        <p class="office-hint">Click a bot to talk, or a vacant desk to hire</p>
+        <div class="office-tip hidden" id="office-tip" role="tooltip"></div>
+        <aside class="roster hidden" id="roster" aria-label="Team">
+          <div class="settings-head">
+            <h2>Team</h2>
+            <button class="icon-btn" id="roster-close" type="button" aria-label="Close team list">✕</button>
+          </div>
+          <div class="roster-list" id="roster-list"></div>
+        </aside>
+        <aside class="roster tasks-panel hidden" id="tasks-panel" aria-label="Tasks">
+          <div class="settings-head">
+            <h2>Tasks</h2>
+            <button class="icon-btn" id="tasks-close" type="button" aria-label="Close tasks">✕</button>
+          </div>
+          <form class="task-form" id="task-form">
+            <label class="field"><span>Title</span><input id="task-title" maxlength="120" placeholder="e.g. Test: list edge cases for the login form" autocomplete="off" required /></label>
+            <label class="field"><span>Details</span><textarea id="task-details" rows="3" maxlength="8000" placeholder="Anything the bot should know (optional)"></textarea></label>
+            <label class="field"><span>Who does it</span><select id="task-bot"><option value="auto">Auto (pick by role)</option></select></label>
+            <div class="task-form-foot">
+              <small id="task-error" class="task-error"></small>
+              <button class="btn btn-primary" type="submit">Give task</button>
+            </div>
+          </form>
+          <div class="task-list" id="task-list"></div>
+          <div class="library-box">
+            <div class="library-row">
+              <small id="library-status">Library: checking…</small>
+              <button class="btn btn-ghost btn-small" id="library-reindex" type="button">Re-index library</button>
+            </div>
+            <small class="task-foot">Ask the Librarian on the Research floor about your books, or start a task with “Find:”.</small>
+          </div>
+          <p class="task-foot" id="task-foot"></p>
+        </aside>
+        <div class="archive hidden" id="archive"></div>
+      </section>
+
+      <section class="studio hidden" id="chat-view">
+        <aside class="rail" id="rail">
+          <button class="back-link" id="back-btn" type="button">← Office floor</button>
+          <div class="rail-bot" id="rail-bot"></div>
+          <button class="btn btn-primary full" id="new-chat-btn" type="button">New chat</button>
+          <div class="rail-label">This bot’s chats</div>
+          <nav class="chat-list" id="chat-list" aria-label="Saved conversations"></nav>
+        </aside>
+
+        <main class="stage">
+          <header class="stage-bar">
+            <div>
+              <div class="stage-kicker" id="chat-kicker">Desk</div>
+              <h2 id="chat-title">New chat</h2>
+            </div>
+            <div class="stage-actions">
+              <span class="live-meter hidden" id="live-meter">0 tok/s</span>
+              <button class="btn btn-ghost" id="regen-btn" type="button" disabled>Regenerate</button>
+              <button class="icon-btn" id="settings-btn" type="button" aria-label="Chat settings" title="Chat settings">⚙</button>
+            </div>
+          </header>
+
+          <section class="thread" id="thread">
+            <div class="empty" id="empty-state">
+              <div class="empty-bot" id="empty-bot"></div>
+              <h3 id="empty-title">Ready when you are</h3>
+              <p id="empty-copy">Ask for research, a patch, or a test plan. The reply stays on this PC.</p>
+              <div class="suggestions" id="suggestions"></div>
+            </div>
+            <div class="messages" id="messages"></div>
+          </section>
+
+          <footer class="composer-wrap">
+            <div class="attachments" id="attachments"></div>
+            <form class="composer" id="composer">
+              <button class="icon-btn" id="attach-btn" type="button" title="Attach an image" aria-label="Attach an image">＋</button>
+              <input id="file-input" type="file" accept="image/*" multiple hidden />
+              <textarea id="prompt" rows="1" placeholder="Message this bot…"></textarea>
+              <button class="btn btn-primary send" id="send-btn" type="submit">Send</button>
+              <button class="btn btn-stop hidden" id="stop-btn" type="button">Stop</button>
+            </form>
+          </footer>
+        </main>
+
+        <aside class="settings hidden" id="settings-panel">
+          <div class="settings-head">
+            <h2>Desk settings</h2>
+            <button class="icon-btn" id="settings-close" type="button" aria-label="Close settings">✕</button>
+          </div>
+          <label class="field">
+            <span>System prompt</span>
+            <textarea id="system-prompt" rows="7" placeholder="Optional instructions for this chat."></textarea>
+          </label>
+          <label class="field">
+            <span>Temperature <strong id="temp-value">0.7</strong></span>
+            <input id="temperature" type="range" min="0" max="2" step="0.1" value="0.7" />
+          </label>
+          <label class="field">
+            <span>Context length</span>
+            <select id="num-ctx">
+              <option value="2048">2,048 tokens</option>
+              <option value="4096" selected>4,096 tokens</option>
+              <option value="8192">8,192 tokens</option>
+              <option value="16384">16,384 tokens</option>
+              <option value="32768">32,768 tokens</option>
+            </select>
+          </label>
+          <p class="settings-note">These settings belong to this conversation. Larger context uses more VRAM.</p>
+        </aside>
+      </section>
+      </div>
+    </div>
+
+    <dialog class="modal" id="models-dialog">
+      <form method="dialog" class="modal-card">
+        <div class="modal-head">
+          <h2>Hire a bot</h2>
+          <button class="icon-btn" value="cancel" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-lead" id="hire-lead"></p>
+        <div class="pull-row">
+          <input id="pull-name" type="text" placeholder="Model name, e.g. llama3.2" autocomplete="off" />
+          <button class="btn btn-primary" id="pull-btn" type="button">Hire</button>
+        </div>
+        <div class="suggest-chips" id="pull-suggestions"></div>
+        <div class="pull-progress hidden" id="pull-progress">
+          <div class="pull-status" id="pull-status">Starting…</div>
+          <div class="bar"><div class="bar-fill" id="pull-bar"></div></div>
+        </div>
+        <div class="model-table" id="model-table"></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="rename-dialog">
+      <form method="dialog" class="modal-card slim" id="rename-form">
+        <div class="modal-head">
+          <h2>Rename chat</h2>
+          <button class="icon-btn" value="cancel" aria-label="Close">✕</button>
+        </div>
+        <input id="rename-input" type="text" maxlength="80" />
+        <div class="modal-actions">
+          <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+          <button class="btn btn-primary" id="rename-save" value="ok" type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="bot-dialog">
+      <form method="dialog" class="modal-card slim" id="bot-form">
+        <div class="modal-head">
+          <h2>Edit bot</h2>
+          <button class="icon-btn" value="cancel" aria-label="Close">✕</button>
+        </div>
+        <div class="bot-preview" id="bot-preview"></div>
+        <code class="bot-tag" id="bot-tag"></code>
+        <label class="field">
+          <span>Name</span>
+          <input id="bot-name" type="text" maxlength="40" />
+        </label>
+        <label class="field">
+          <span>Department</span>
+          <select id="bot-dept"></select>
+        </label>
+        <label class="field">
+          <span>Job title</span>
+          <input id="bot-role" type="text" maxlength="40" />
+        </label>
+        <div class="field-pair">
+          <label class="field">
+            <span>Colour</span>
+            <select id="bot-shell">
+              <option value="">Automatic</option>
+              <option value="white">White</option>
+              <option value="lime">Lime</option>
+              <option value="cyan">Cyan</option>
+              <option value="orange">Orange</option>
+              <option value="cream">Cream</option>
+              <option value="grey">Grey</option>
+              <option value="navy">Navy</option>
+              <option value="wood">Brown</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Wears</span>
+            <select id="bot-accessory">
+              <option value="">Automatic</option>
+              <option value="hardhat">Hard hat</option>
+              <option value="glasses">Glasses</option>
+              <option value="headset">Headset</option>
+              <option value="clipboard">Clipboard</option>
+              <option value="beanie">Beanie</option>
+              <option value="bowtie">Bow tie</option>
+              <option value="none">Nothing</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Personality</span>
+          <textarea id="bot-personality" rows="2" maxlength="300"></textarea>
+        </label>
+        <label class="check"><input id="bot-use-personality" type="checkbox" /> Use this personality in chats</label>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+          <button class="btn btn-primary" id="bot-save" value="ok" type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast hidden" id="toast" role="status"></div>
+    <div class="goodbye hidden" id="goodbye">
+      <img src="botworld.png" alt="" width="72" height="72" />
+      <h1>BotWorld is closed for the night</h1>
+      <p>The local server has stopped. You can close this window.</p>
+    </div>
+
+    <script src="/vendor/marked/lib/marked.umd.js"></script>
+    <script src="/vendor/dompurify/dist/purify.min.js"></script>
+    <script src="/vendor/highlight/highlight.min.js"></script>
+    <script src="roles.js"></script>
+    <script src="map.js"></script>
+    <script src="sprites.js"></script>
+    <script src="office.js"></script>
+    <script src="store-sync.js"></script>
+    <script src="app.js"></script>
+    <script src="tasks-ui.js"></script>
+  </body>
+</html>
