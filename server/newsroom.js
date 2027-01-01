@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { JOURNALIST_MODEL, JOURNALIST_TIMEOUT_MS, withJournalistLimit } from "./journalist.js";
 
 const DRAFT_DIR = process.env.LIMELAB_NEWSROOM_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "newsroom");
 const EXAMPLE_FILE = path.join(DRAFT_DIR, "example-script.md");
 const SAVE_DIR = path.join(DRAFT_DIR, "Newsroom");
-const DEFAULT_MODEL = "qwen2.5:14b";
+const DEFAULT_MODEL = JOURNALIST_MODEL;
 
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
@@ -47,18 +48,23 @@ const WRITER_RULES = [
   "- Include [ON-SCREEN TEXT] SATIRE near the start.",
 ].join("\n");
 
-async function chat(ollamaBase, model, messages, temperature = 0.8) {
+async function chat(ollamaBase, model, messages, temperature = 0.8, journalist = false) {
+  if (journalist) return withJournalistLimit((signal) => chatRequest(ollamaBase, model, messages, temperature, signal));
+  return chatRequest(ollamaBase, model, messages, temperature, AbortSignal.timeout(240000));
+}
+
+async function chatRequest(ollamaBase, model, messages, temperature, signal) {
   const res = await fetch(ollamaBase + "/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model,
       stream: false,
-      think: false,
+      ...(model === JOURNALIST_MODEL ? {} : { think: false }),
       options: { temperature, num_ctx: 8192 },
       messages,
     }),
-    signal: AbortSignal.timeout(240000),
+    signal,
   });
   if (!res.ok) throw new Error("Ollama responded with HTTP " + res.status);
   const raw = await res.text();
@@ -118,6 +124,7 @@ export function createNewsroom({ dataDir, queue, ollamaBase, log = () => {} }) {
         id: "role:journalist",
         name: "Journalist",
         model: state.settings.model,
+        generationTimeoutSeconds: JOURNALIST_TIMEOUT_MS / 1000,
         role: "Journalist",
       },
     };
@@ -138,7 +145,7 @@ export function createNewsroom({ dataDir, queue, ollamaBase, log = () => {} }) {
     const text = await queue.run("newsroom", "Newsroom pitches", () => chat(ollamaBase, model, [
       { role: "system", content: WRITER_RULES },
       { role: "user", content: prompt },
-    ], 0.9), { priority: 2 });
+    ], 0.9, true), { priority: 2 });
     const pitches = [];
     for (const line of text.split(/\r?\n/)) {
       const clean = line.replace(/^\s*[-*\d.)]+\s*/, "").trim();
@@ -181,7 +188,7 @@ export function createNewsroom({ dataDir, queue, ollamaBase, log = () => {} }) {
     const text = await queue.run("newsroom", "Newsroom script with " + model, () => chat(ollamaBase, model, [
       { role: "system", content: WRITER_RULES },
       { role: "user", content: prompt },
-    ], 0.7), { priority: 2 });
+    ], 0.7, true), { priority: 2 });
     const script = {
       id: randomUUID(),
       pitchId: pitch.id,

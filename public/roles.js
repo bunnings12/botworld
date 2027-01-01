@@ -484,7 +484,7 @@
       shell: "cream", top: "gemma", face: "focused_cyan",
       personality: "Checks other bots' finished jobs against the brief, the sources and the grounding check before they are marked done." },
     { model: "role:journalist", name: "Journalist", role: "Journalist", dept: "newsroom", desk: "newsroom-0",
-      preferredModel: "qwen2.5:14b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["news", "newsroom", "journalist"],
+      preferredModel: "mag-mell:12b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["news", "newsroom", "journalist"],
       shell: "orange", top: "qwen", face: "focused_cyan",
       personality: "Deadpan comedy journalist for Absolutely Unconfirmed. Pitches fake headlines and writes Desmond Puddle scripts. Never smiles, never explains the joke.",
     },
@@ -511,6 +511,7 @@
       const floor = FLOORS.find((item) => item.id === home) || FLOORS[0];
       staff[def.model] = {
         model: def.model, name: def.name, shortName: def.name, role: def.role, dept: home, lead: false,
+        ...(def.model === "role:journalist" ? { generationTimeoutSeconds: 60 } : {}),
         kind: "role", companyRole: true, enabled: def.enabled, preferredModel: def.preferredModel, fallbackModel: def.fallbackModel,
         prefixes: def.prefixes, plate: def.enabled ? def.name.toUpperCase() : def.name.toUpperCase() + " (OFF)",
         floorTitle: floor.title, color: floor.color,

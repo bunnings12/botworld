@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import "../public/roles.js";
 import { GROUNDING_RULES, TASK_TEMPERATURE, verifyAnswer, markUnverified, retryMessage, checkNotFound } from "./grounding.js";
 import { automaticChecks, chooseReviewModel, parseReviewVerdict, combineVerdict, reviewPrompt } from "./reviewer.js";
+import { createJournalistBudget, journalistTimeoutError } from "./journalist.js";
 
 const Roles = globalThis.BotWorldRoles;
 
@@ -566,6 +567,7 @@ export function createTasks({
     const controller = new AbortController();
     running = { id: task.id, controller };
     let timedOut = false;
+    let journalistBudget = null;
     const timeout = setTimeout(() => { timedOut = true; controller.abort("timeout"); }, timeoutMs);
     let person = null;
     try {
@@ -645,7 +647,14 @@ export function createTasks({
       }
       const taskText = prompt;
       const messages = [{ role: "system", content: system }, { role: "user", content: prompt }];
-      let answer = await ask(model, messages, controller.signal);
+      if (person.model === "role:journalist") {
+        clearTimeout(timeout);
+        journalistBudget = createJournalistBudget(controller.signal);
+      }
+      const generateAnswer = (requestMessages) => journalistBudget
+        ? journalistBudget.run((signal) => ask(model, requestMessages, signal))
+        : ask(model, requestMessages, controller.signal);
+      let answer = await generateAnswer(messages);
       const check = (text) => [...verifyAnswer(text, { passages, taskText }), ...checkNotFound(text, passages)];
       let issues = check(answer);
       const attempts = [{ answer, issues }];
@@ -653,8 +662,8 @@ export function createTasks({
       for (let retry = 1; issues.length && retry <= maxRetries; retry += 1) {
         const feedback = [...messages, { role: "assistant", content: answer }, { role: "user", content: retryMessage(issues) }];
         let next;
-        try { next = await ask(model, feedback, controller.signal); } catch (error) {
-          if (controller.signal.aborted) throw error;
+        try { next = await generateAnswer(feedback); } catch (error) {
+          if (controller.signal.aborted || journalistBudget?.expired()) throw error;
           log(`Grounding retry failed: ${error.message}`);
           break;
         }
@@ -664,6 +673,8 @@ export function createTasks({
         issues = nextIssues;
         logClaims(task, issues, retry + 1, issues.length ? (retry < maxRetries ? "retrying" : "still failing") : "passed");
       }
+      if (journalistBudget?.expired()) throw journalistTimeoutError();
+      journalistBudget?.close();
       // Keep the attempt with the fewest unverified claims (the latest one on a tie).
       let best = attempts[0];
       for (const attempt of attempts) if (attempt.issues.length <= best.issues.length) best = attempt;
@@ -679,12 +690,14 @@ export function createTasks({
       if (!tasks.includes(task)) return; // deleted while running
       task.status = "failed";
       const code = error?.cause?.code || error?.code;
-      if (timedOut) task.error = `Timed out after ${Math.round(timeoutMs / 60000)} minutes.`;
+      if (journalistBudget?.expired()) task.error = journalistTimeoutError().message;
+      else if (timedOut) task.error = `Timed out after ${Math.round(timeoutMs / 60000)} minutes.`;
       else if (controller.signal.aborted) { task.status = "queued"; task.error = null; task.stage = "queued"; task.progress = 0; }
       else if (code === "ECONNREFUSED" || /fetch failed/i.test(error.message)) task.error = "Ollama isn't running. Start Ollama, then press Do again.";
       else task.error = error.message;
     } finally {
       clearTimeout(timeout);
+      journalistBudget?.close();
       running = null;
       lastFinishedAt = Date.now();
     }

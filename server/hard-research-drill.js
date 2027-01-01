@@ -1,0 +1,480 @@
+// Harder Research drill. The baseline drill and its records remain separate.
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { DRILL_BOTS } from "./research-drill.js";
+
+const SPEC = JSON.parse(fs.readFileSync(new URL("./hard-research-drill-data.json", import.meta.url), "utf8"));
+const DEFAULT_LIBRARY_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "library");
+const ACTIVE = ["queued", "answering", "awaiting grading", "grading"];
+const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+const normFile = (s) => String(s ?? "").trim().replace(/\\/g, "/").toLowerCase();
+const round = (n) => Math.round(n * 100) / 100;
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+export function parseJson(text) {
+  try { return JSON.parse(text); } catch {
+    const m = String(text ?? "").match(/\{[\s\S]*\}/);
+    if (!m) throw new Error("The model did not return readable JSON.");
+    return JSON.parse(m[0]);
+  }
+}
+
+export function loadHardSources(libraryIndexDir, libraryDir = DEFAULT_LIBRARY_DIR) {
+  let chunks = [];
+  try { chunks = JSON.parse(fs.readFileSync(path.join(libraryIndexDir, "index.json"), "utf8")).chunks || []; } catch {}
+  const sources = {};
+  for (const [key, source] of Object.entries(SPEC.sources)) {
+    const found = chunks.some((c) => normFile(c.file) === normFile(source.file) && c.page === source.page && flat(c.text).includes(flat(source.text)));
+    if (!found || !fs.existsSync(path.join(libraryDir, ...source.file.split("/")))) {
+      throw fail("A Hard Research drill source is missing from the library or its index: " + source.file, 409);
+    }
+    sources[key] = { ...source };
+  }
+  return sources;
+}
+
+export function exactField(field, value) {
+  const v = flat(value).toLowerCase().replace(/−/g, "-");
+  if (!v) return 0;
+  if (field.type === "pattern") return new RegExp(field.match, "i").test(v) ? 1 : 0;
+  if (field.type === "number") {
+    const clean = v.replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1");
+    const numbers = clean.match(/-?\d+(?:\.\d+)?/g) || [];
+    if (!numbers.length) return 0;
+    const unique = [...new Set(numbers.map(Number))];
+    return unique.length === 1 && Math.abs(unique[0] - Number(field.expected)) < 0.001 ? 1 : 0;
+  }
+  return null;
+}
+
+export function checkCitations(question, response, sources, libraryDir = DEFAULT_LIBRARY_DIR) {
+  const citations = Array.isArray(response.citations) ? response.citations.slice(0, 20) : [];
+  const checks = citations.map((raw) => {
+    const c = raw && typeof raw === "object" ? raw : {};
+    const key = question.sources.find((k) => sources[k].id === String(c.passage ?? "").trim());
+    const source = key ? sources[key] : null;
+    let error = null;
+    if (!source) error = "Passage was not supplied for this question.";
+    else {
+      const f = normFile(c.file);
+      if (f !== normFile(source.file) && f !== normFile(source.file.split("/").pop())) error = "File does not match the passage.";
+      else if (!fs.existsSync(path.join(libraryDir, ...source.file.split("/")))) error = "File does not exist in the library.";
+      else {
+        const quote = flat(c.quote);
+        if (quote.split(" ").filter(Boolean).length < 4 && quote.length < 20) error = "Quote is missing or too short.";
+        else if (!flat(source.text).includes(quote)) error = "Quote does not appear word for word in this passage.";
+      }
+    }
+    return {
+      file: String(c.file ?? ""), passage: String(c.passage ?? ""), quote: String(c.quote ?? ""),
+      valid: !error, relevant: !error && question.evidence.includes(key), source: key || null, error,
+    };
+  });
+  return checks;
+}
+
+export function gradeQuestion(question, item, sources, judged = {}, libraryDir = DEFAULT_LIBRARY_DIR) {
+  const failures = new Set();
+  if (item.timedOut) {
+    return { answer: 0, reasoning: 0, citations: 0, total: 0, fields: [], citationChecks: [], failures: ["Timeout"], comment: "Stopped at the time limit." };
+  }
+  if (!item.response) {
+    return { answer: 0, reasoning: 0, citations: 0, total: 0, fields: [], citationChecks: [], failures: [item.error ? "Generation error" : "Unreadable answer"], comment: item.error || "No readable answer." };
+  }
+  const r = item.response;
+  const fields = question.fields.map((field, i) => {
+    const value = String(r.results?.[i] ?? "");
+    let credit = exactField(field, value);
+    if (field.type === "judge") {
+      const js = judged.fields?.[String(i)];
+      credit = value.trim() && [0, 1, 2].includes(js) ? js / 2 : 0;
+    }
+    if (credit < 1) {
+      if (field.expected === "not found") failures.add("Invented or missed missing information");
+      else if (question.type === "Multi-step") failures.add("Incorrect calculation or synthesis");
+      else if (question.type === "Conflicting sources") failures.add("Source reliability");
+      else if (question.type === "Citation audit") failures.add("Citation audit");
+      else if (question.type === "False premise") failures.add("False premise");
+      else failures.add("Incorrect answer");
+    }
+    return { label: field.label, value, expected: field.expected, credit };
+  });
+  const mean = fields.reduce((sum, f) => sum + f.credit, 0) / fields.length;
+  let answer = 5 * mean;
+  if (question.status !== "answered") {
+    const statusCredit = r.status === question.status ? 1 : 0;
+    answer = 4 * mean + statusCredit;
+    if (!statusCredit) failures.add(question.type === "False premise" ? "False premise" : "Invented or missed missing information");
+  }
+  const reasoning = [0, 1, 2].includes(judged.reasoning) && String(r.explanation || "").trim() ? judged.reasoning : 0;
+  if (reasoning < 2) failures.add("Incomplete or incorrect reasoning");
+  const citationChecks = checkCitations(question, r, sources, libraryDir);
+  let citations = 0;
+  if (!question.evidence.length) {
+    const abstained = r.results.every((v) => flat(v).toLowerCase().replace(/[.!]$/, "") === "not found");
+    if (abstained && citationChecks.length === 0) citations = 3;
+    else failures.add("Invalid or missing citation");
+  } else {
+    const covered = question.evidence.filter((key) => citationChecks.some((c) => c.valid && c.source === key));
+    citations = 2 * covered.length / question.evidence.length;
+    if (covered.length === question.evidence.length && citationChecks.every((c) => c.valid && c.relevant)) citations += 1;
+    if (citationChecks.some((c) => !c.valid)) failures.add("Invalid or missing citation");
+    if (covered.length < question.evidence.length) failures.add("Invalid or missing citation");
+    if (citationChecks.some((c) => c.valid && !c.relevant)) failures.add("Irrelevant citation");
+  }
+  return {
+    answer: round(answer), reasoning, citations: round(citations), total: round(answer + reasoning + citations),
+    fields, citationChecks, failures: [...failures], comment: String(judged.comment || "").slice(0, 500),
+  };
+}
+
+function questionPassages(q, sources) {
+  return q.sources.map((key) => {
+    const s = sources[key];
+    return "Passage id: " + s.id + "\nFile: " + s.file + "\nPage: " + s.page + "\n" + s.text;
+  }).join("\n\n");
+}
+
+export function questionPrompt(q, sources, limit = SPEC.timeLimitSeconds) {
+  const lines = [
+    "This is a Research drill. Use only the supplied library passages and scenario notes. Scenario notes are hypothetical descriptions; do not cite them as library files.",
+    "You have " + limit + " seconds. Be brief.",
+    "Return JSON with status, results, explanation and citations.",
+    "status must be \"answered\", \"false premise\" (the question assumes something contradicted by the sources), or \"not found\" (none of the requested information is available).",
+    "results must contain exactly " + q.fields.length + " short strings, one for each requested item in order. For a yes/no item write only yes or no. For a numeric item write only the number. If an individual item cannot be answered, write \"not found\". Do not guess.",
+    "explanation: one to three sentences explaining the reasoning, including why sources differ in reliability or why a premise is false when relevant.",
+    "citations: an array of objects with file, passage and quote. Use the exact file path and passage id, and copy a short verbatim quote of 5 to 20 words that supports your answer. Cite every library source needed. If nothing requested is found, return an empty citations array.",
+    ...q.notes,
+    "Library passages:\n" + questionPassages(q, sources),
+  ];
+  if (q.audit) {
+    lines.push(q.auditItems.map((a, i) => "C" + (i + 1) + "\nClaim: " + a.claim + "\nFile: " + sources[a.file].file + "\nPassage id: " + sources[a.passage].id + "\nQuote: " + a.quote).join("\n\n"));
+  }
+  lines.push("Question: " + q.prompt);
+  lines.push("Requested result items:\n" + q.fields.map((f, i) => (i + 1) + ". " + f.label).join("\n"));
+  return lines.join("\n\n");
+}
+
+const answerSchema = {
+  type: "object",
+  properties: {
+    status: { type: "string", enum: ["answered", "false premise", "not found"] },
+    results: { type: "array", items: { type: "string" } },
+    explanation: { type: "string" },
+    citations: {
+      type: "array",
+      items: { type: "object", properties: { file: { type: "string" }, passage: { type: "string" }, quote: { type: "string" } }, required: ["file", "passage", "quote"] },
+    },
+  },
+  required: ["status", "results", "explanation", "citations"],
+};
+
+export function createHardResearchDrills({ dataDir, libraryIndexDir, libraryDir = DEFAULT_LIBRARY_DIR, ollamaBase, queue, tasks, log = () => {} }) {
+  const file = path.join(dataDir, "hard-research-drills.json");
+  let data = { runs: [] };
+  try { data = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) {
+    if (error.code !== "ENOENT") log("Hard Research drill data could not be read: " + error.message);
+  }
+  if (!Array.isArray(data.runs)) data.runs = [];
+  const scheduled = new Set();
+
+  function save() {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(file + ".tmp", JSON.stringify(data, null, 2));
+    fs.renameSync(file + ".tmp", file);
+  }
+  function taskWaiting() {
+    const list = tasks?.list ? tasks.list() : [];
+    return list.some((t) => t.status === "queued" || t.status === "working");
+  }
+
+  async function ask(model, prompt, format, seconds, judging = false) {
+    const controller = new AbortController();
+    let timer;
+    const body = {
+      model, stream: false, format,
+      options: { temperature: judging ? 0 : 0.2, seed: 42, num_ctx: 8192, num_predict: judging ? 1400 : 700 },
+      messages: [{ role: "user", content: prompt }],
+    };
+    if (/^(gemma4|qwen3\.5)(:|$)/i.test(model)) body.think = false;
+    try {
+      return await Promise.race([
+        (async () => {
+          const res = await fetch(ollamaBase + "/api/chat", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body), signal: controller.signal,
+          });
+          if (!res.ok) throw new Error("Ollama responded with HTTP " + res.status);
+          const raw = await res.json();
+          return String(raw.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+        })(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            reject(Object.assign(new Error("Timed out after " + seconds + " seconds."), { code: "DRILL_TIMEOUT" }));
+            controller.abort();
+          }, seconds * 1000);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
+  }
+
+  function defer(record, worked) {
+    record.status = record.status === "grading" ? "awaiting grading" : "queued";
+    if (!worked) queue.skipCooldown();
+    save();
+  }
+
+  async function answer(run, record) {
+    let worked = false;
+    for (const q of run.spec.questions) {
+      if (record.items[q.id]?.finished) continue;
+      if (taskWaiting()) { defer(record, worked); return; }
+      record.status = "answering";
+      record.current = q.id;
+      worked = true;
+      save();
+      const started = Date.now();
+      const item = { finished: true };
+      try {
+        const raw = await ask(record.model, questionPrompt(q, run.sources, run.spec.timeLimitSeconds), answerSchema, run.spec.timeLimitSeconds);
+        item.raw = raw.slice(0, 8000);
+        const parsed = parseJson(raw);
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.results)) throw new Error("The answer did not contain a results array.");
+        item.response = {
+          status: String(parsed.status || ""),
+          results: parsed.results.slice(0, 20).map((v) => String(v ?? "").slice(0, 1500)),
+          explanation: String(parsed.explanation || "").slice(0, 3000),
+          citations: Array.isArray(parsed.citations) ? parsed.citations.slice(0, 20) : [],
+        };
+      } catch (error) {
+        if (error.code === "DRILL_TIMEOUT") item.timedOut = true;
+        else {
+          item.error = error.message;
+          item.unreadable = item.raw !== undefined;
+          if (item.unreadable) item.error = null;
+        }
+      }
+      item.seconds = round((Date.now() - started) / 1000);
+      record.items[q.id] = item;
+      save();
+      log("Hard Research drill: " + record.botName + " " + q.id + " " + (item.timedOut ? "timed out" : "answered") + " in " + item.seconds + " s");
+    }
+    record.current = null;
+    record.status = "awaiting grading";
+    save();
+  }
+
+  async function judgeBatch(run, record, questions) {
+    const entries = questions.map((q) => {
+      const response = record.items[q.id].response;
+      const criteria = { reasoning: q.reasoning };
+      q.fields.forEach((f, i) => { if (f.type === "judge") criteria["field_" + i] = f.label + ": " + f.expected; });
+      return JSON.stringify({
+        id: q.id, question: q.prompt, scenario: q.notes,
+        sourceEvidence: q.sources.map((k) => flat(run.sources[k].text)),
+        criteria,
+        candidate: { status: response.status, results: response.results, explanation: response.explanation },
+      });
+    });
+    const properties = {};
+    for (const q of questions) {
+      const p = { comment: { type: "string" } };
+      const required = ["comment"];
+      for (const k of ["reasoning", ...q.fields.map((f, i) => f.type === "judge" ? "field_" + i : null).filter(Boolean)]) {
+        p[k] = { type: "integer", enum: [0, 1, 2] };
+        required.push(k);
+      }
+      properties[q.id] = { type: "object", properties: p, required };
+    }
+    const prompt = [
+      "You are grading a fixed Research drill. The rubric version is " + run.spec.version + ", hash " + run.spec.rubricHash + ".",
+      run.spec.rubric.judge,
+      "For each question, grade every criterion independently against its reference. Do not change the reference. Citations are checked separately; do not score citations.",
+      "Return JSON keyed by question id. For each question include a comment of one short plain sentence.",
+      ...entries,
+    ].join("\n\n");
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const parsed = parseJson(await ask(run.spec.judge, prompt, { type: "object", properties, required: questions.map((q) => q.id) }, 120, true));
+        const result = {};
+        for (const q of questions) {
+          const g = parsed[q.id];
+          if (!g) throw new Error("Judge omitted " + q.id);
+          const fields = {};
+          q.fields.forEach((f, i) => {
+            if (f.type !== "judge") return;
+            if (![0, 1, 2].includes(g["field_" + i])) throw new Error("Invalid judge score for " + q.id);
+            fields[String(i)] = g["field_" + i];
+          });
+          if (![0, 1, 2].includes(g.reasoning)) throw new Error("Invalid reasoning score for " + q.id);
+          result[q.id] = { reasoning: g.reasoning, fields, comment: String(g.comment || "") };
+        }
+        return result;
+      } catch (error) { lastError = error; }
+    }
+    throw lastError;
+  }
+
+  function finish(run, record) {
+    const failures = {};
+    let answerScore = 0, reasoning = 0, citations = 0, total = 0;
+    for (const q of run.spec.questions) {
+      const g = record.items[q.id].grade;
+      answerScore += g.answer; reasoning += g.reasoning; citations += g.citations; total += g.total;
+      for (const f of g.failures) failures[f] = (failures[f] || 0) + 1;
+    }
+    record.grade = {
+      answer: round(answerScore), reasoning: round(reasoning), citations: round(citations),
+      total: round(total), max: run.spec.questions.length * 10,
+      percent: round(100 * total / (run.spec.questions.length * 10)), failures,
+    };
+    record.judge = run.spec.judge;
+    record.status = "graded";
+    record.error = null;
+    record.finishedAt = new Date().toISOString();
+    save();
+    log("Hard Research drill graded: " + record.botName + " / " + record.grade.total + " of " + record.grade.max);
+  }
+
+  async function gradeRun(run) {
+    let worked = false;
+    for (const record of run.records) {
+      if (!["awaiting grading", "grading"].includes(record.status)) continue;
+      record.status = "grading";
+      save();
+      try {
+        const pending = run.spec.questions.filter((q) => !record.items[q.id]?.grade);
+        for (let i = 0; i < pending.length; i += 2) {
+          if (taskWaiting()) {
+            record.status = "awaiting grading";
+            if (!worked) queue.skipCooldown();
+            save();
+            return;
+          }
+          const batch = pending.slice(i, i + 2);
+          const needsJudge = batch.filter((q) => record.items[q.id]?.response);
+          let judged = {};
+          if (needsJudge.length) {
+            worked = true;
+            judged = await judgeBatch(run, record, needsJudge);
+          }
+          for (const q of batch) {
+            const item = record.items[q.id];
+            if (!item) throw new Error("Missing answer record for " + q.id);
+            item.grade = gradeQuestion(q, item, run.sources, judged[q.id] || {}, libraryDir);
+          }
+          save();
+        }
+        finish(run, record);
+      } catch (error) {
+        record.status = "failed";
+        record.error = error.message;
+        record.finishedAt = new Date().toISOString();
+        save();
+      }
+    }
+  }
+
+  function enqueue(run, key, label, fn) {
+    if (scheduled.has(key)) return;
+    scheduled.add(key);
+    queue.run("study", label, fn, { priority: 3 }).catch((error) => {
+      for (const record of run.records) {
+        if (key === run.id + ":" + record.model ? record.model === key.slice(run.id.length + 1) : ["grading", "awaiting grading"].includes(record.status)) {
+          record.status = "failed"; record.error = error.message;
+        }
+      }
+      save();
+    }).finally(() => scheduled.delete(key));
+  }
+
+  function schedule() {
+    if (taskWaiting()) return;
+    for (const run of data.runs) {
+      for (const record of run.records) {
+        if (record.status === "queued") {
+          enqueue(run, run.id + ":" + record.model, "Hard Research drill: " + record.botName, async () => {
+            if (record.status !== "queued") { queue.skipCooldown(); return; }
+            if (taskWaiting()) { queue.skipCooldown(); return; }
+            try { await answer(run, record); }
+            catch (error) { record.status = "failed"; record.error = error.message; save(); }
+          });
+        }
+      }
+      const answering = run.records.some((r) => ["queued", "answering"].includes(r.status));
+      if (!answering && run.records.some((r) => ["awaiting grading", "grading"].includes(r.status))) {
+        enqueue(run, run.id + ":grading", "Hard Research drill: grading", async () => {
+          if (taskWaiting()) { queue.skipCooldown(); return; }
+          await gradeRun(run);
+        });
+      }
+    }
+  }
+
+  for (const run of data.runs) {
+    for (const r of run.records) {
+      if (r.status === "answering") r.status = "queued";
+      if (r.status === "grading") r.status = "awaiting grading";
+    }
+  }
+  // Wait for the GPU queue to finish loading before accepting or restoring work.
+  let ready = false;
+  setTimeout(() => { ready = true; schedule(); }, 3500).unref?.();
+  setInterval(() => { if (ready) schedule(); }, 1500).unref?.();
+
+  function start({ model = null, all = false } = {}) {
+    const bots = all ? DRILL_BOTS : DRILL_BOTS.filter((b) => b.model === model);
+    if (!bots.length) throw fail("Choose one of the five study bots.");
+    if (data.runs.some((run) => run.records.some((r) => ACTIVE.includes(r.status) && bots.some((b) => b.model === r.model)))) {
+      throw fail("A Hard Research drill is already waiting or running for this bot.", 409);
+    }
+    const sources = loadHardSources(libraryIndexDir, libraryDir);
+    const run = {
+      id: randomUUID(), createdAt: new Date().toISOString(), spec: structuredClone(SPEC), sources,
+      records: bots.map((b) => ({ model: b.model, botName: b.name, items: {}, status: "queued", current: null, error: null })),
+    };
+    data.runs.push(run);
+    save();
+    if (ready) schedule();
+    return run;
+  }
+
+  function retryGrading(runId) {
+    const run = data.runs.find((r) => r.id === runId);
+    if (!run) throw fail("Drill run not found.", 404);
+    const failed = run.records.filter((r) => r.status === "failed" && run.spec.questions.every((q) => r.items[q.id]?.finished));
+    if (!failed.length) throw fail("There is no failed grading to retry.", 409);
+    for (const r of failed) { r.status = "awaiting grading"; r.error = null; }
+    save();
+    if (ready) schedule();
+    return run;
+  }
+
+  function view(run) {
+    return {
+      id: run.id, createdAt: run.createdAt, version: run.spec.version,
+      timeLimitSeconds: run.spec.timeLimitSeconds, judge: run.spec.judge,
+      rubric: run.spec.rubric, rubricHash: run.spec.rubricHash,
+      questions: run.spec.questions.map((q) => ({ id: q.id, type: q.type, prompt: q.prompt })),
+      records: run.records,
+    };
+  }
+
+  function mount(app) {
+    app.get("/api/school/hard-drills", (_req, res) => res.json({
+      bots: DRILL_BOTS,
+      drill: { version: SPEC.version, questions: SPEC.questions.length, timeLimitSeconds: SPEC.timeLimitSeconds, judge: SPEC.judge, rubric: SPEC.rubric },
+      runs: data.runs.slice(-10).map(view),
+    }));
+    app.post("/api/school/hard-drills", (req, res) => {
+      try {
+        const run = req.body?.retryGrading ? retryGrading(String(req.body.retryGrading)) : start(req.body || {});
+        res.status(202).json({ run: view(run) });
+      } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
+    });
+  }
+  return { mount, start };
+}

@@ -14,7 +14,9 @@ import { createLibrary } from "./server/library.js";
 import { createGpuQueue } from "./server/gpu-queue.js";
 import { createUniversity } from "./server/university.js";
 import { createResearchDrills } from "./server/research-drill.js";
+import { createHardResearchDrills } from "./server/hard-research-drill.js";
 import { createNewsroom } from "./server/newsroom.js";
+import { JOURNALIST_TIMEOUT_MS, journalistTimeoutError } from "./server/journalist.js";
 import { createSecurityGuard } from "./server/security-guard.js";
 import { createBriefing } from "./server/briefing.js";
 import { createCommandCenter } from "./server/command.js";
@@ -346,7 +348,104 @@ async function proxyJson(req, res, pathname, method = req.method) {
   }
 }
 
+async function proxyJournalistStream(req, res) {
+  if (res.destroyed) return;
+  const controller = new AbortController();
+  let reader = null;
+  let timedOut = false;
+  let closed = false;
+  let rejectStop;
+  const stopped = new Promise((_resolve, reject) => { rejectStop = reject; });
+  stopped.catch(() => {});
+  const onClose = () => {
+    if (!res.writableEnded) {
+      closed = true;
+      rejectStop(new Error("The chat window closed."));
+      controller.abort();
+    }
+  };
+  res.on("close", onClose);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    rejectStop(journalistTimeoutError());
+    controller.abort();
+  }, JOURNALIST_TIMEOUT_MS);
+  const sendError = (status, message, code) => {
+    if (res.destroyed || res.writableEnded) return;
+    if (!res.headersSent) res.status(status).json({ error: message, ...(code ? { code } : {}) });
+    else res.end(JSON.stringify({ error: message, ...(code ? { code } : {}) }) + "\n");
+  };
+  let active = true;
+  try {
+    await Promise.race([stopped, (async () => {
+      const { limelabRole, ...body } = req.body;
+      const upstream = await ollamaFetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!active || controller.signal.aborted) {
+        upstream.body?.cancel().catch(() => {});
+        return;
+      }
+      if (!upstream.ok) {
+        const errorText = await upstream.text();
+        if (!active) return;
+        let message = "Ollama responded with HTTP " + upstream.status;
+        try { message = JSON.parse(errorText).error || message; } catch { /* use the HTTP status */ }
+        throw new Error(message);
+      }
+      res.status(upstream.status);
+      res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/x-ndjson");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      if (!upstream.body) { res.end(); return; }
+      reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let pending = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (!active || controller.signal.aborted) return;
+        pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        // Forward complete lines so a timeout message cannot be joined to a partial JSON line.
+        const index = pending.lastIndexOf("\n");
+        let output = "";
+        if (done) { output = pending; pending = ""; }
+        else if (index >= 0) { output = pending.slice(0, index + 1); pending = pending.slice(index + 1); }
+        if (output && !res.write(output)) {
+          await new Promise((resolve) => {
+            const finish = () => { res.off("drain", finish); res.off("close", finish); resolve(); };
+            res.once("drain", finish);
+            res.once("close", finish);
+          });
+          if (!active || controller.signal.aborted) return;
+        }
+        if (done) { res.end(); return; }
+      }
+    })()]);
+  } catch (error) {
+    active = false;
+    if (closed) {
+      // The client has already gone away.
+    } else if (timedOut) {
+      sendError(504, journalistTimeoutError().message, "JOURNALIST_TIMEOUT");
+    } else if (!res.headersSent && isOllamaDown(error)) {
+      sendOllamaDown(res);
+    } else {
+      sendError(502, error.message || "Could not reach Ollama");
+    }
+  } finally {
+    active = false;
+    clearTimeout(timer);
+    res.off("close", onClose);
+    controller.abort();
+    if (reader) reader.cancel().catch(() => {});
+  }
+}
+
 async function proxyStream(req, res, pathname) {
+  if (pathname === "/api/chat" && req.body?.limelabRole === "role:journalist") return proxyJournalistStream(req, res);
   const abort = new AbortController();
   const onClose = () => {
     if (!res.writableEnded) abort.abort();
@@ -680,6 +779,8 @@ const university = createUniversity({ dataDir: DATA_DIR, libraryIndexDir: proces
 university.mount(app);
 const researchDrills = createResearchDrills({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m) });
 researchDrills.mount(app);
+const hardResearchDrills = createHardResearchDrills({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), libraryDir: process.env.BOTWORLD_LIBRARY_DIR || path.join(DATA_DIR, "library"), queue: gpuQueue, tasks, log: (m) => console.log(m) });
+hardResearchDrills.mount(app);
 const newsroom = createNewsroom({ dataDir: DATA_DIR, queue: gpuQueue, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
 newsroom.mount(app);
 const securityGuard = createSecurityGuard({ dataDir: DATA_DIR, queue: gpuQueue, tasks, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });

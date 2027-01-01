@@ -8,6 +8,7 @@
     <script src="/model-labels.js" defer></script>
     <script src="/school.js" defer></script>
     <script src="/research-drill.js" defer></script>
+    <script src="/hard-research-drill.js" defer></script>
   </head>
   <body>
     <main>
@@ -30,6 +31,22 @@
             <tbody id="drill-rows"></tbody>
           </table>
         </div>
+      </section>
+      <section class="panel" id="hard-research-drill">
+        <h2>Hard Research drill</h2>
+        <p class="muted" id="hard-drill-description">Eight questions: combining sources, conflicting evidence, missing information, citation checks and false premises.</p>
+        <div class="row drill-controls">
+          <select id="hard-drill-bot" aria-label="Bot for Hard Research drill"></select>
+          <button type="button" id="hard-drill-start">Start Hard Research drill</button>
+        </div>
+        <p id="hard-drill-message" role="status"></p>
+        <div class="drill-scroll">
+          <table class="drill-table hard-drill-table">
+            <thead><tr><th>Bot</th><th>Answers<small>/40</small></th><th>Reasoning<small>/16</small></th><th>Citations<small>/24</small></th><th>Total<small>/80</small></th><th>Main failure types and answers</th></tr></thead>
+            <tbody id="hard-drill-rows"><tr><td colspan="6">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <details class="hard-rubric"><summary>Scoring rubric</summary><div id="hard-drill-rubric"></div></details>
       </section>
       <div class="layout">
         <div>

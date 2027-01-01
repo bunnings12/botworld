@@ -42,3 +42,15 @@ button { background: linear-gradient(180deg, #67d4ff, #1d9bd1); color: #042033; 
 .drill-table details p { margin: 8px 0; overflow-wrap: anywhere; }
 .drill-small { display: block; color: var(--muted); font-size: 16px; }
 @media (max-width: 760px) { .drill-table { min-width: 850px; } }
+
+#hard-drill-bot { flex: 0 1 760px; max-width: 100%; }
+#hard-drill-message { margin: 0 0 8px; color: var(--gold); }
+.hard-drill-table { font-size: 18px; }
+.hard-drill-table th small { display: block; color: var(--muted); font-size: 15px; font-weight: normal; }
+.hard-drill-table th:first-child { width: 19%; }
+.hard-drill-table th:not(:first-child):not(:last-child) { text-align: center; }
+.hard-drill-table td.num { text-align: center; white-space: nowrap; }
+.hard-drill-table td:last-child { width: 37%; }
+.hard-rubric { margin-top: 14px; }
+.hard-rubric summary { color: var(--cyan); cursor: pointer; }
+.hard-question { border-top: 1px solid #1b4664; padding-top: 10px; margin-top: 10px; overflow-wrap: anywhere; }

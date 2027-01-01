@@ -7,14 +7,14 @@ Each model gets a desk, a name and a role, such as research, engineering, review
 ## What's in it
 
 - **One shared queue:** Everything that uses the graphics card goes through a single queue. One job runs at a time, followed by a 75 second cooldown. The cooldown is saved, so it carries over after a restart.
-- **School:** Bots can study from local reference material and practice with drills. The Research Skills pack covers fact-checking, choosing reliable sources and citing them. A separate Reviewer checks finished work.
-- **Newsroom:** The Journalist pitches and writes stories. The News Researcher puts together a local news briefing from free public feeds, covering news, weather and warnings, roads, earthquakes and events. Every briefing item links to its source. You can ask for a briefing whenever you want; the daily morning briefing is off by default. The included feeds are set up for Christchurch and New Zealand, and you can change them in `server/briefing-feeds.json`.
+- **School:** Bots can study from local reference material and practice with drills. The Research Skills pack covers fact-checking, choosing reliable sources and citing them. The Hard Research drill adds eight questions on combining sources, conflicting evidence, missing information, citation checks and false premises. It uses passages from the reference documents named in `server/hard-research-drill-data.json`, which need to be indexed in your local library. A separate Reviewer checks finished work.
+- **Newsroom:** The Journalist pitches and writes stories. It defaults to `mag-mell:12b` and has a strict 60 second limit shared across retries, not counting time spent waiting in the queue. The News Researcher puts together a local news briefing from free public feeds, covering news, weather and warnings, roads, earthquakes and events. Every briefing item links to its source. You can ask for a briefing whenever you want; the daily morning briefing is off by default. I have mine enabled at 07:30, and LimeLab needs to be running for the scheduled briefing to happen. The included feeds are set up for Christchurch and New Zealand, and you can change them in `server/briefing-feeds.json`.
 - **Security Guard:** Reads the log and snapshot from a separate Windows install watcher and flags new or unusual installs for me to check. It only reads those files and explains what it finds. The watcher itself runs separately.
 - **Local library:** Indexes local documents and reference material so the bots can answer with citations.
 
 ## Run locally
 
-You'll need [Node.js](https://nodejs.org) 18 or later and [Ollama](https://ollama.com/download) running on `http://localhost:11434`, with at least one chat model pulled. I mostly use `qwen2.5:14b`.
+You'll need [Node.js](https://nodejs.org) 18 or later and [Ollama](https://ollama.com/download) running on `http://localhost:11434`, with at least one chat model pulled. I mostly use `qwen2.5:14b`. Pull `mag-mell:12b` to use the Journalist's default model, or choose another installed model in the Newsroom.
 
 ```bash
 git clone https://github.com/bunnings12/botworld.git

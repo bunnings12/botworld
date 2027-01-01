@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
+import { withJournalistLimit } from "./journalist.js";
 
 const execFileAsync = promisify(execFile);
 const POWER_CAP_W = 130;
@@ -367,10 +368,41 @@ export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = 
       const tags = await fetchJson(OLLAMA + "/api/tags", 1800);
       if (!tags) { res.status(503).json({ sample: false, error: "Ollama isn't running, so the bot can't answer.", text: "Ollama isn't running, so I can't answer yet." }); return; }
       const names = (tags.models || []).map((m) => String(m.name || m.model || ""));
+      const isJournalist = person?.model === "role:journalist";
       let model = person && !person.companyRole && !person.librarian ? person.model : null;
+      if (isJournalist) model = [person.preferredModel, person.fallbackModel].find((name) => name && names.includes(name)) || null;
       if (!model || !names.includes(model)) model = names.includes("qwen2.5:14b") ? "qwen2.5:14b" : names.find((n) => !/embed/i.test(n));
       if (!model) { res.status(503).json({ error: "No chat model is installed in Ollama." }); return; }
       const reply = await queue.run("chat", "Command Center chat with " + (person?.name || botId), async () => {
+        if (isJournalist) {
+          return withJournalistLimit(async (signal) => {
+            const upstream = await fetch(OLLAMA + "/api/chat", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal,
+              body: JSON.stringify({
+                model, stream: false,
+                messages: [
+                  { role: "system", content: "You are " + person.name + (person.role ? ", the " + person.role : "") + " in LimeLab, Liam's local office of AI bots. Speak clearly and briefly." },
+                  { role: "user", content: prompt.slice(0, 4000) },
+                ],
+              }),
+            });
+            if (!upstream.ok) throw new Error("Ollama responded with HTTP " + upstream.status);
+            const raw = await upstream.text();
+            let text = "";
+            try {
+              const data = JSON.parse(raw);
+              text = String(data.message?.content || data.response || "");
+            } catch {
+              for (const line of raw.split("\n")) {
+                if (!line.trim()) continue;
+                try { text += JSON.parse(line).message?.content || ""; } catch { /* skip a broken line */ }
+              }
+            }
+            return text;
+          });
+        }
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 5 * 60 * 1000);
         try {

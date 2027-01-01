@@ -1120,6 +1120,7 @@ async function sendMessage({ regenerate = false } = {}) {
     return;
   }
   let model = currentModel();
+  const journalistChat = model === "role:journalist";
   if (COMPANY_ROLE_IDS.includes(model)) {
     // Company roles are not Ollama models: chat goes to the role's model, or its fallback.
     const person = botProfile(model);
@@ -1187,6 +1188,7 @@ async function sendMessage({ regenerate = false } = {}) {
         messages: chat.messages.filter((msg) => msg.id !== assistant.id && (msg.role === "user" || msg.role === "assistant") && !msg.error).map((msg) => ({ role: msg.role, content: msg.content || "" })),
       } : {
         model,
+        ...(journalistChat ? { limelabRole: "role:journalist" } : {}),
         stream: true,
         messages: toOllamaMessages({ ...chat, messages: chat.messages.filter((msg) => msg.id !== assistant.id) }),
         options: {
