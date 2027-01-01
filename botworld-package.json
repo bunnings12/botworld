@@ -1,0 +1,24 @@
+{
+  "name": "botworld",
+  "version": "1.2.0",
+  "description": "BotWorld V1.2, a local office for models running in Ollama",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "mock-ollama": "node scripts/mock-ollama.mjs",
+    "test": "node scripts/test-integration.mjs && node --test scripts/test-server.mjs scripts/test-roles.mjs scripts/test-office.mjs scripts/test-store-sync.mjs scripts/test-page.mjs scripts/test-map.mjs scripts/test-office-v2.mjs scripts/test-tasks.mjs scripts/test-library.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@highlightjs/cdn-assets": "^11.11.1",
+    "dompurify": "^3.2.6",
+    "express": "^4.21.2",
+    "marked": "^15.0.12",
+    "pdfjs-dist": "^4.10.38"
+  }
+}

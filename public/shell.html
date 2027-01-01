@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LimeLab</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/shell.css" />
+    <script src="/shell.js" defer></script>
+  </head>
+  <body>
+    <nav class="limelab-tabs" aria-label="LimeLab views">
+      <strong class="limelab-name">LimeLab</strong>
+      <button type="button" class="limelab-tab active" data-view="office" aria-selected="true">Office</button>
+      <button type="button" class="limelab-tab" data-view="command" aria-selected="false">Command Center</button>
+      <button type="button" class="limelab-tab" data-view="library" aria-selected="false">Library</button>
+      <button type="button" class="limelab-tab" data-view="school" aria-selected="false">School</button>
+      <button type="button" class="limelab-tab" data-view="newsroom" aria-selected="false">Newsroom</button>
+      <button type="button" class="limelab-tab" data-view="briefing" aria-selected="false">Briefing</button>
+      <button type="button" class="limelab-tab" data-view="security" aria-selected="false">Security<span id="security-tab-badge" hidden></span></button>
+      <button type="button" class="limelab-tab" data-view="chat" aria-selected="false">Chat</button>
+    </nav>
+    <iframe id="view-office" class="limelab-frame" title="Pixel office" src="/index.html"></iframe>
+    <iframe id="view-library" class="limelab-frame hidden" title="Library" src="/library.html"></iframe>
+    <iframe id="view-command" class="limelab-frame hidden" title="Command Center" src="/command/"></iframe>
+      <iframe id="view-school" class="limelab-frame hidden" title="School" src="/school.html"></iframe>
+    <iframe id="view-newsroom" class="limelab-frame hidden" title="Newsroom" src="/newsroom.html"></iframe>
+    <iframe id="view-briefing" class="limelab-frame hidden" title="Briefing" data-src="/briefing.html"></iframe>
+    <iframe id="view-security" class="limelab-frame hidden" title="Security" data-src="/security.html"></iframe>
+  </body>
+</html>
+

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LimeLab · Briefing</title>
+<link rel="stylesheet" href="/briefing.css">
+<script src="/model-labels.js" defer></script>
+<script src="/briefing.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+<div>
+<p class="kicker">LIMELAB · NEWSROOM · NEWS RESEARCHER</p>
+<h1>Your local briefing</h1>
+<p>The News Researcher reads free public feeds for Christchurch, Canterbury and New Zealand, then writes you a short serious briefing with a local model. Every item links to its source.</p>
+</div>
+<button type="button" id="brief">Brief me now</button>
+</header>
+<p id="message" role="status"></p>
+<section class="card settings" aria-label="Briefing settings">
+<label>Researcher model <select id="model"></select></label>
+<label class="toggle"><input type="checkbox" id="daily"> Daily morning briefing</label>
+<label>Time <input type="time" id="time" value="07:30"></label>
+<button type="button" id="save" class="secondary">Save settings</button>
+<span id="settings-status" class="muted"></span>
+</section>
+<section class="card" id="current" aria-label="Latest briefing"><p class="muted">Loading…</p></section>
+<section class="card">
+<h2>Past briefings</h2>
+<div id="past"></div>
+</section>
+<details class="card">
+<summary>Feeds the researcher uses</summary>
+<ul id="feeds"></ul>
+</details>
+</main>
+</body>
+</html>

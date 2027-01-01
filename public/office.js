@@ -903,6 +903,25 @@
     }
   }
 
+
+  function drawNewsroom(ctx) {
+    const floor = office.floors.find((item) => item.id === "newsroom");
+    if (!floor) return;
+    const deskX = 168;
+    const deskY = floor.bottom - 28;
+    rect(ctx, deskX, deskY, 78, 16, "#6b3f22");
+    rect(ctx, deskX + 2, deskY + 2, 74, 5, "#c48a45");
+    rect(ctx, deskX + 6, deskY + 9, 18, 6, "#3a2416");
+    rect(ctx, deskX + 52, deskY + 9, 18, 6, "#3a2416");
+    rect(ctx, deskX + 28, deskY - 10, 22, 10, "#1b2a36");
+    rect(ctx, deskX + 30, deskY - 8, 18, 6, "#3ee0d0");
+    const signX = 620;
+    const signY = floor.top + 16;
+    rect(ctx, signX, signY, 54, 16, "#2a0d0d");
+    rect(ctx, signX + 2, signY + 2, 50, 12, "#b42323");
+    pixelText(ctx, "ON AIR", signX + 8, signY + 5, "#ffe9a8");
+  }
+
   // A sign beside the lift on both wings, hung from the ceiling.
   function drawSigns(ctx) {
     for (const floor of office.floors) {
@@ -1295,12 +1314,359 @@
     }
   }
 
+
+  // The old map's outside strips (world x 0-16 and 912-928: night towers, a lamp, a tree, an awning and
+  // earth) are cleared so the backdrop meets the building's outer walls directly.
+  function backdropOn() {
+    const img = office.backdrop;
+    return office.mapName === "office-v2" && !!img && img.complete && img.naturalWidth > 0;
+  }
+
+  function clearEdgeStrips(ctx) {
+    if (!backdropOn()) return;
+    ctx.clearRect(0, 0, 16, WORLD_H);
+    ctx.clearRect(WORLD_W - 16, 0, 16, WORLD_H);
+    // clearRect also wiped the backdrop, so paint it back into the two strips only.
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(office.ox, office.oy, 16 * office.scale, WORLD_H * office.scale);
+    ctx.rect(office.ox + (WORLD_W - 16) * office.scale, office.oy, 16 * office.scale, WORLD_H * office.scale);
+    ctx.clip();
+    drawBackdrop(ctx);
+    ctx.restore();
+  }
+
+  // Subtle night grade over the building only: cooler blue at the roof, warmer near the street lamps.
+  // Drawn under the light glows, signs, name tags and bubbles. Turn it off with ?grade=0.
+  function gradeOn() {
+    try {
+      if (new URLSearchParams(location.search || "").get("grade") === "0") return false;
+    } catch { /* tests run without a window location */ }
+    return true;
+  }
+
+  function drawGrade(ctx) {
+    if (!backdropOn() || !gradeOn()) return;
+    const street = (office.floors.find((f) => f.kind === "lobby") || office.floors[0]).bottom;
+    const g = ctx.createLinearGradient(0, 0, 0, street);
+    g.addColorStop(0, "rgba(38, 78, 150, 0.13)");
+    g.addColorStop(0.7, "rgba(60, 70, 120, 0.05)");
+    g.addColorStop(1, "rgba(214, 132, 62, 0.11)");
+    ctx.save();
+    ctx.fillStyle = g;
+    ctx.fillRect(16, 0, WORLD_W - 32, street);
+    const below = ctx.createLinearGradient(0, street, 0, WORLD_H);
+    below.addColorStop(0, "rgba(150, 92, 48, 0.08)");
+    below.addColorStop(1, "rgba(40, 30, 30, 0.06)");
+    ctx.fillStyle = below;
+    ctx.fillRect(16, street, WORLD_W - 32, WORLD_H - street);
+    ctx.restore();
+  }
+
+  // The lift pit below the basement: brick-lined shaft, guide rails, cables, buffers and a service lamp,
+  // drawn under the building so it sits in the backdrop's soil.
+  function drawLiftPit(ctx) {
+    if (office.mapName !== "office-v2" || !office.tiles?.shell) return;
+    const x = ELEV_X;
+    const w = ELEV_W;
+    const top = WORLD_H;
+    const bottom = WORLD_H + 62;
+    const brickTone = ["#6E4A3C", "#835A48", "#55382E"];
+    ctx.save();
+    // dark pit interior
+    rect(ctx, x, top, w, bottom - top, "#120E10");
+    // side walls in brick
+    for (const wx of [x, x + w - 6]) {
+      let row = 0;
+      for (let y = top; y < bottom - 6; y += 3, row++) {
+        rect(ctx, wx, y, 6, 3, "#312522");
+        const off = row % 2 ? 3 : 0;
+        for (let bx = wx - off; bx < wx + 6; bx += 7) {
+          const x0 = Math.max(wx, bx);
+          const x1 = Math.min(wx + 6, bx + 6);
+          if (x1 > x0 && y + 1 < bottom - 6) rect(ctx, x0, y, x1 - x0, Math.min(2, bottom - 6 - y), brickTone[(row * 3 + bx) % 3 === 0 ? 1 : (row + bx) % 3 === 1 ? 2 : 0]);
+        }
+      }
+    }
+    // guide rails and cables
+    rect(ctx, x + 12, top, 2, bottom - top - 12, "#6A625A");
+    rect(ctx, x + 12, top, 1, bottom - top - 12, "#8C8278");
+    rect(ctx, x + w - 14, top, 2, bottom - top - 12, "#6A625A");
+    rect(ctx, x + 26, top, 1, bottom - top - 16, "#8C5C38");
+    rect(ctx, x + 29, top, 1, bottom - top - 16, "#5A3A24");
+    // buffers
+    for (const bx of [x + 17, x + w - 23]) {
+      rect(ctx, bx, bottom - 18, 6, 8, "#4A443E");
+      rect(ctx, bx + 1, bottom - 18, 4, 2, "#8C8278");
+      rect(ctx, bx - 1, bottom - 10, 8, 3, "#312522");
+    }
+    // backdrop pipes: the left pipe already meets the shaft wall; carry the right one across to it
+    const pipe = (px, py, pw, ph, joint) => {
+      rect(ctx, px, py, pw, ph, "#494E58");
+      rect(ctx, px, py, pw, 1, "#62676E");
+      rect(ctx, px, py + 1, pw, 1, "#61615A");
+      rect(ctx, px, py + ph - 1, pw, 1, "#2C3A48");
+      for (let j = joint; j < px + pw - 2; j += 22) {
+        rect(ctx, j, py - 1, 2, ph + 2, "#3E4652");
+        rect(ctx, j, py - 1, 1, ph + 2, "#6E7270");
+      }
+    };
+    pipe(x + w, WORLD_H + 44, 64, 3, x + w + 14);
+    rect(ctx, x + w, WORLD_H + 43, 3, 5, "#3A4048");  // flange where it meets the brick
+    rect(ctx, x + w, WORLD_H + 43, 1, 5, "#6A6E6C");
+    // pit floor
+    rect(ctx, x, bottom - 7, w, 7, "#4A443E");
+    rect(ctx, x, bottom - 7, w, 1, "#8C8278");
+    rect(ctx, x, bottom - 1, w, 1, "#312522");
+    // service lamp
+    const glow = ctx.createRadialGradient(x + w - 10, top + 8, 1, x + w - 10, top + 8, 12);
+    glow.addColorStop(0, "rgba(255, 177, 90, 0.45)");
+    glow.addColorStop(1, "rgba(255, 177, 90, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(x + w - 22, top, 20, 22);
+    rect(ctx, x + w - 11, top + 4, 3, 2, "#6A625A");
+    rect(ctx, x + w - 12, top + 6, 5, 4, "#FFB15A");
+    rect(ctx, x + w - 11, top + 7, 3, 2, "#F3E6C8");
+    ctx.restore();
+  }
+
+  // Hand-built street beside the building, on the building's own pixel grid, covering the backdrop's
+  // street and soil so the ground line no longer depends on the painted backdrop.
+  // Lobby floor tile is world y 400-415; its slab lip is 409. Basement top is 416.
+  const STREET = { lip: 409, path: 410, kerbTop: 413, kerbFace: 414, gutter: 415, soil: 416 };
+  function drawStreet(ctx) {
+    if (!backdropOn()) return;
+    const s = office.scale;
+    const left = Math.floor(-office.ox / s) - 1;
+    const right = Math.ceil((office.canvas.width - office.ox) / s) + 1;
+    const bottom = Math.ceil((office.canvas.height - office.oy) / s) + 1;
+    const S = STREET;
+    ctx.save();
+    for (const [x0, x1] of [[left, 16], [WORLD_W - 16, right]]) {
+      const w = x1 - x0;
+      if (w <= 0) continue;
+      // Same rows and tones as the lobby slab edge on the outer brick column, so the slab carries on.
+      rect(ctx, x0, S.lip, w, 2, "#857468");
+      rect(ctx, x0, S.path, w, 2, "#695C4F");
+      rect(ctx, x0, S.path + 2, w, 2, "#504539");
+      rect(ctx, x0, S.path + 4, w, 2, "#675B4F");
+      for (let x = x0 + (((x0 % 16) + 16) % 16); x < x1; x += 16) rect(ctx, x, S.path + 2, 1, 2, "#473E34");
+      rect(ctx, x0, S.kerbTop, w, 1, "#8A8174");
+      rect(ctx, x0, S.kerbFace, w, 2, "#4A4742");
+      rect(ctx, x0, S.gutter, w, 1, "#232A36");
+      rect(ctx, x0, S.soil, w, bottom - S.soil, "#3A2C26");
+      for (let y = S.soil; y < bottom; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          const k = ((x * 7 + y * 13) ^ (x * 3 - y * 5)) & 15;
+          if (k === 0) rect(ctx, x, y, 1, 1, "#4C3A30");
+          else if (k === 5) rect(ctx, x, y, 1, 1, "#2E2320");
+          else if (k === 9 && y > S.soil + 2) rect(ctx, x, y, 2, 1, "#45332B");
+        }
+      }
+      rect(ctx, x0, S.soil, w, 1, "#4A382E");
+      const py = S.soil + 22;
+      if (py + 6 < bottom) {
+        rect(ctx, x0, py, w, 5, "#2C3A48");
+        rect(ctx, x0, py, w, 1, "#4C6272");
+        rect(ctx, x0, py + 1, w, 1, "#3C5060");
+        rect(ctx, x0, py + 4, w, 1, "#1C2630");
+        for (let x = x0 + (((x0 % 24) + 24) % 24); x < x1; x += 24) {
+          rect(ctx, x, py - 1, 2, 7, "#344656");
+          rect(ctx, x, py - 1, 1, 7, "#56707E");
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // Night-city backdrop behind the seven-floor office (office-v2 only). The picture is 1720x650 world
+  // pixels, and the building's top-left corner sits at (396, 89) in it, so it follows the building's
+  // scale and position. The middle of the picture holds a faint copy of the building, hidden behind the
+  // real one. Past the edges, only the outer strips are repeated (mirrored), so that copy never shows:
+  // sky above, soil below, and the side strips left and right.
+  const BACKDROP = { w: 1720, h: 650, bx: 396, by: 95, band: 80, side: 380 };
+  function drawBackdrop(ctx) {
+    const img = office.backdrop;
+    if (office.mapName !== "office-v2" || !img || !img.complete || !img.naturalWidth) return;
+    const s = office.scale;
+    const { w, h, band, side } = BACKDROP;
+    const x0 = office.ox - BACKDROP.bx * s;
+    const y0 = office.oy - BACKDROP.by * s;
+    const W = office.canvas.width;
+    const H = office.canvas.height;
+    ctx.imageSmoothingEnabled = false;
+    // Draw a source rectangle, mirrored if asked, at a destination in canvas pixels.
+    const put = (sx, sy, sw, sh, dx, dy, flipX, flipY) => {
+      if (dx >= W || dy >= H || dx + sw * s <= 0 || dy + sh * s <= 0) return;
+      if (!flipX && !flipY) {
+        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, sw * s, sh * s);
+        return;
+      }
+      ctx.save();
+      ctx.translate(dx + (flipX ? sw * s : 0), dy + (flipY ? sh * s : 0));
+      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw * s, sh * s);
+      ctx.restore();
+    };
+    put(0, 0, w, h, x0, y0, false, false);
+    // Above and below: repeat the top sky band / bottom soil band, mirrored every other time.
+    for (let k = 0; y0 - k * band * s > 0; k++) {
+      put(0, 0, w, band, x0, y0 - (k + 1) * band * s, false, k % 2 === 0);
+    }
+    const y1 = y0 + h * s;
+    for (let k = 0; y1 + k * band * s < H; k++) {
+      put(0, h - band, w, band, x0, y1 + k * band * s, false, k % 2 === 0);
+    }
+    // Left and right: repeat the outer side strips across the full height, including the bands above.
+    for (let k = 0; x0 - k * side * s > 0; k++) {
+      const dx = x0 - (k + 1) * side * s;
+      put(0, 0, side, h, dx, y0, k % 2 === 0, false);
+      for (let m = 0; y0 - m * band * s > 0; m++) put(0, 0, side, band, dx, y0 - (m + 1) * band * s, k % 2 === 0, m % 2 === 0);
+      for (let m = 0; y1 + m * band * s < H; m++) put(0, h - band, side, band, dx, y1 + m * band * s, k % 2 === 0, m % 2 === 0);
+    }
+    const x1 = x0 + w * s;
+    for (let k = 0; x1 + k * side * s < W; k++) {
+      const dx = x1 + k * side * s;
+      put(w - side, 0, side, h, dx, y0, k % 2 === 0, false);
+      for (let m = 0; y0 - m * band * s > 0; m++) put(w - side, 0, side, band, dx, y0 - (m + 1) * band * s, k % 2 === 0, m % 2 === 0);
+      for (let m = 0; y1 + m * band * s < H; m++) put(w - side, h - band, side, band, dx, y1 + m * band * s, k % 2 === 0, m % 2 === 0);
+    }
+  }
+
+  // A dedicated guard station in the lobby; it does not take another bot's desk.
+  let securityAttention = 0;
+  let securityCheckedAt = 0;
+  let securityFetching = false;
+  function refreshSecurityGuard() {
+    if (securityFetching || Date.now() - securityCheckedAt < 5000) return;
+    securityFetching = true;
+    securityCheckedAt = Date.now();
+    fetch("/api/security").then((r) => r.ok ? r.json() : null).then((data) => {
+      if (data) securityAttention = Number(data.attention) || 0;
+    }).catch(() => {}).finally(() => { securityFetching = false; });
+  }
+
+  function securityGuardSpot() {
+    const floor = office.floors.find((item) => item.id === "lobby" || item.kind === "lobby");
+    if (!floor) return null;
+    // The open space beside the right-hand lobby desk on the main map.
+    const desk = office.desks.find((d) => d.id === "lobby-1");
+    const x = MAP.source !== undefined && desk && desk.x === 580 ? 665 : (desk ? desk.x + 76 : 665);
+    const y = desk ? desk.y : floor.bottom - 10;
+    return { x, y, floor };
+  }
+
+  function drawSecurityGuard(ctx) {
+    const spot = securityGuardSpot();
+    if (!spot) return;
+    refreshSecurityGuard();
+    const { x, y } = spot;
+    const r = (dx, dy, w, h, color) => rect(ctx, x + dx, y + dy, w, h, color);
+    const ink = "#070b14";
+    const bob = Math.floor(office.time * 1.2) % 4 === 3 ? 1 : 0;
+    const p = (dx, dy, w, h, color) => r(dx, dy + bob, w, h, color);
+
+    r(-27, -1, 55, 3, "rgba(7,11,20,0.45)");
+    // Antenna and security cap.
+    p(-1, -39, 2, 3, ink);
+    p(-1, -40, 2, 1, securityAttention ? "#ffb15a" : "#3ee0d0");
+    p(-8, -37, 16, 2, ink);
+    p(-10, -35, 20, 5, ink);
+    p(-8, -36, 16, 5, "#284c78");
+    p(-7, -36, 13, 1, "#4c78a6");
+    p(-8, -31, 16, 1, "#14253d");
+    p(-1, -35, 3, 3, "#ffcf66");
+    p(-10, -30, 22, 2, ink);
+    p(-8, -30, 18, 1, "#1c2d44");
+    // Robot head, matching the other office bots.
+    p(-10, -28, 20, 11, ink);
+    p(-12, -26, 2, 6, ink);
+    p(10, -26, 2, 6, ink);
+    p(-11, -25, 1, 4, "#4c78a6");
+    p(10, -25, 1, 4, "#4c78a6");
+    p(-9, -28, 18, 9, "#315d8c");
+    p(-8, -28, 15, 1, "#5785ad");
+    p(-7, -26, 14, 6, "#0d1524");
+    const blink = office.time % 4 < 0.16;
+    p(-5, blink ? -23 : -24, 2, blink ? 1 : 2, "#3ee0d0");
+    p(3, blink ? -23 : -24, 2, blink ? 1 : 2, "#3ee0d0");
+    p(-1, -21, 3, 1, "#1aa89c");
+    // Uniform and arms.
+    p(-3, -17, 6, 2, ink);
+    p(-9, -16, 18, 10, ink);
+    p(-12, -15, 4, 8, ink);
+    p(9, -15, 4, 8, ink);
+    p(-11, -14, 2, 5, "#315d8c");
+    p(9, -14, 2, 5, "#315d8c");
+    p(-11, -9, 2, 2, "#a8b4be");
+    p(9, -9, 2, 2, "#a8b4be");
+    p(-8, -15, 16, 8, "#24466f");
+    p(-7, -15, 4, 1, "#ffcf66");
+    p(3, -15, 4, 1, "#ffcf66");
+    p(-1, -15, 2, 6, "#0d1524");
+    p(3, -12, 3, 3, "#ffcf66");
+    p(4, -9, 1, 1, "#e0893a");
+
+    // Monitor on the right of the counter.
+    r(9, -20, 15, 11, ink);
+    r(10, -19, 13, 8, "#193b43");
+    r(11, -18, 5, 3, "#3ee0d0");
+    r(17, -18, 5, 3, "#1aa89c");
+    r(11, -14, 5, 2, "#1aa89c");
+    r(17, -14, 5, 2, securityAttention ? "#ffb15a" : "#3ee0d0");
+    r(15, -9, 3, 2, ink);
+    // Front counter.
+    r(-27, -8, 54, 2, ink);
+    r(-28, -7, 56, 3, ink);
+    r(-27, -7, 54, 1, "#c48a45");
+    r(-27, -6, 54, 1, "#8c5c38");
+    r(-25, -4, 50, 7, ink);
+    r(-24, -4, 48, 6, "#1e3553");
+    r(-24, -4, 48, 1, "#315d8c");
+    r(-23, 3, 5, 1, ink);
+    r(19, 3, 5, 1, ink);
+    // Small shield on the counter front.
+    r(-3, -4, 6, 4, "#ffcf66");
+    r(-2, 0, 4, 1, "#ffcf66");
+    r(-1, -3, 2, 2, "#1e3553");
+    // Visitor book and bell on the left.
+    r(-23, -10, 11, 3, ink);
+    r(-22, -10, 4, 2, "#f3e6c8");
+    r(-17, -10, 4, 2, "#f3e6c8");
+  }
+
+  function drawSecurityGuardLabel(ctx) {
+    const spot = securityGuardSpot();
+    if (!spot) return;
+    const { x, y } = spot;
+    const label = "Security Guard";
+    const w = Math.max(62, textWidth(label) + 8);
+    const lx = x - Math.floor(w / 2);
+    const ly = y - 54;
+    if (office.art) office.art.plate(ctx, office.hover?.security ? "tag_name_plate_active" : "tag_name_plate", lx, ly, w, 11);
+    else rect(ctx, lx, ly, w, 11, "rgba(7,11,20,0.85)");
+    pixelText(ctx, label, x - Math.floor(textWidth(label) / 2), ly + 2, C.white);
+    if (securityAttention > 0) {
+      const words = "!" + (securityAttention > 9 ? "9+" : String(securityAttention));
+      const bw = Math.max(12, textWidth(words) + 6);
+      const bx = x + 13;
+      const by = y - 40;
+      rect(ctx, bx + 1, by, bw - 2, 12, "#070b14");
+      rect(ctx, bx, by + 1, bw, 10, "#070b14");
+      rect(ctx, bx + 1, by + 1, bw - 2, 10, "#ff6b5e");
+      rect(ctx, bx + 1, by + 10, 3, 3, "#070b14");
+      pixelText(ctx, words, bx + Math.floor((bw - textWidth(words)) / 2), by + 2, "#070b14");
+    }
+  }
+
   function render() {
     const ctx = office.ctx;
     if (!ctx || !office.ready || !office.floors.length) return;
     ctx.imageSmoothingEnabled = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, office.canvas.width, office.canvas.height);
+    drawBackdrop(ctx);
     ctx.save();
     ctx.translate(office.ox, office.oy);
     ctx.scale(office.scale, office.scale);
@@ -1316,16 +1682,23 @@
     // 6 desk fronts, chairs, front-lane bots
     drawDeskFronts(ctx);
     drawBotLane(ctx, "front");
+    drawSecurityGuard(ctx);
     // 7 elevator over the rider
     drawElevator(ctx);
     // 8 floor slabs
     drawSlabs(ctx);
     drawTiles(ctx, "front");
     // 9 lighting, then the signs, which light themselves
+    drawGrade(ctx);
     drawLights(ctx);
     drawSigns(ctx);
+    drawNewsroom(ctx);
+    drawSecurityGuardLabel(ctx);
     // 10 UI
     drawUi(ctx);
+    clearEdgeStrips(ctx);
+    drawStreet(ctx);
+    drawLiftPit(ctx);
     ctx.restore();
   }
 
@@ -1373,6 +1746,8 @@
   }
 
   function hit(point) {
+    const guard = securityGuardSpot();
+    if (guard && point.x >= guard.x - 34 && point.x <= guard.x + 34 && point.y >= guard.y - 55 && point.y <= guard.y + 4) return { security: true };
     const reach = small() ? 11 : 16;
     for (const bot of office.bots.values()) {
       if (bot.leaving) continue;
@@ -1442,6 +1817,11 @@
   // Without the art the office is drawn as plain shapes, so bots and chats still work.
   async function load() {
     await loadMap();
+    if (office.mapName === "office-v2" && typeof Image === "function") {
+      office.backdrop = new Image();
+      office.backdrop.onload = () => {};
+      office.backdrop.src = "backdrop.png";
+    }
     try {
       await loadArt();
     } catch (error) {
@@ -1470,6 +1850,9 @@
 
   // v2 art is opt-in: ?art=v2 in the window, or BOTWORLD_ART=v2 on the server. Default stays v1.
   async function artFolder() {
+    // The seven-floor office uses the night-restyled v2 sprite atlas (desks, chairs, monitors, lamps,
+    // sofa, plants, arcade, coffee, signs). The old office keeps whichever pack it had.
+    if (office.mapName === "office-v2") return "office/v2-night";
     try {
       if (typeof location !== "undefined" && new URLSearchParams(location.search || "").get("art") === "v2") return "office/v2";
     } catch { /* tests run office.js without a window location */ }
@@ -1524,7 +1907,10 @@
     window.addEventListener("resize", resize);
     canvas.addEventListener("click", (event) => {
       const found = hit(worldPoint(event));
-      if (found?.model) office.onSelect?.(found.model);
+      if (found?.security) {
+        if (window.parent !== window) window.parent.postMessage({ type: "limelab:open-security" }, location.origin);
+        else location.href = "/security.html";
+      } else if (found?.model) office.onSelect?.(found.model);
       else if (found?.desk) office.onVacant?.(found);
     });
     canvas.addEventListener("mousemove", (event) => {
@@ -1583,5 +1969,5 @@
     office.hover = model ? { model } : null;
   }
 
-  window.BotWorldOffice = { mapStatus: () => ({ name: office.mapName, loaded: Boolean(office.mapLoaded), tiles: Boolean(office.tiles), warning: office.mapWarning, source: MAP.source }), mount, sync, resize, view: () => ({ scale: office.scale, ox: office.ox, oy: office.oy }), snapshot, placeTags, portrait, deskScene, point };
+  window.BotWorldOffice = { mapStatus: () => ({ name: office.mapName, loaded: Boolean(office.mapLoaded), tiles: Boolean(office.tiles), warning: office.mapWarning, source: MAP.source }), mount, sync, resize, view: () => ({ scale: office.scale, ox: office.ox, oy: office.oy }), snapshot, securityGuardSpot, placeTags, portrait, deskScene, point };
 })();

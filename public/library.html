@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LimeLab · Library</title>
+    <link rel="stylesheet" href="/library.css" />
+    <script src="/library.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="library-hero">
+        <p class="kicker">LIMELAB · LIBRARY</p>
+        <h1>Library</h1>
+        <p id="library-status">Checking the library…</p>
+        <div class="row">
+          <button id="reindex" type="button">Re-index library</button>
+        </div>
+      </header>
+      <section class="panel">
+        <h2>Books and files</h2>
+        <ul id="files"></ul>
+      </section>
+      <div class="split">
+        <section class="panel">
+          <h2>Search</h2>
+          <form id="search-form">
+            <input id="search" maxlength="200" placeholder="Search the library" />
+            <button type="submit">Search</button>
+          </form>
+          <ul id="hits"></ul>
+        </section>
+        <section class="panel">
+          <h2>Ask the Librarian</h2>
+          <form id="ask-form">
+            <input id="ask" maxlength="500" placeholder="Ask a question about the library" />
+            <button type="submit">Ask</button>
+          </form>
+          <pre id="answer"></pre>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,38 +1,53 @@
-# BotWorld
+# LimeLab
 
-A local pixel-art virtual office for AI models running in [Ollama](https://ollama.com) on a home PC. Each installed model gets a desk, a name, and a specialized role (research, engineering, review, and library reference lookup).
+A pixel-art virtual office for AI bots running locally with [Ollama](https://ollama.com). This started as BotWorld, and I later combined it with Bot Labs into LimeLab. I run it on my home PC with an RTX 3060. It's a work in progress.
 
-BotWorld proxies Ollama at `http://localhost:11434` through its own lightweight Node.js server (`server.js`), so everything stays 100% local with zero CORS tweaks or cloud API keys required.
+Each model gets a desk, a name and a role, such as research, engineering, reviewing or looking things up in the library. The models run through a local Node.js server. Some features, like the news briefing, download public information from the internet.
 
-## Highlights
+## What's in it
 
-- **Local-first multi-agent office:** Assign local Ollama models (e.g. `qwen2.5:14b`, `gemma4:12b`) to distinct roles with a live pixel-art office canvas (`public/office.js`, `public/sprites.js`).
-- **Task & review pipeline:** Structured task queue (`server/tasks.js`, `public/tasks-ui.js`) for handing real briefs to local bots and reviewing outputs.
-- **Local reference library:** Index and search local docs/reference material (`server/library.js`) to ground bot outputs.
-- **Zero-config local proxy:** Built-in Express/Node server (`server.js`) with local JSON persistence (`public/store-sync.js`).
+- **One shared queue:** Everything that uses the graphics card goes through a single queue. One job runs at a time, followed by a 75 second cooldown. The cooldown is saved, so it carries over after a restart.
+- **School:** Bots can study from local reference material and practice with drills. The Research Skills pack covers fact-checking, choosing reliable sources and citing them. A separate Reviewer checks finished work.
+- **Newsroom:** The Journalist pitches and writes stories. The News Researcher puts together a local news briefing from free public feeds, covering news, weather and warnings, roads, earthquakes and events. Every briefing item links to its source. You can ask for a briefing whenever you want; the daily morning briefing is off by default. The included feeds are set up for Christchurch and New Zealand, and you can change them in `server/briefing-feeds.json`.
+- **Security Guard:** Reads the log and snapshot from a separate Windows install watcher and flags new or unusual installs for me to check. It only reads those files and explains what it finds. The watcher itself runs separately.
+- **Local library:** Indexes local documents and reference material so the bots can answer with citations.
 
-## Quick Start
+## Run locally
 
-### Requirements
-- [Node.js LTS](https://nodejs.org)
-- [Ollama](https://ollama.com/download) running locally on `http://localhost:11434` with at least one chat model pulled
+You'll need [Node.js](https://nodejs.org) 18 or later and [Ollama](https://ollama.com/download) running on `http://localhost:11434`, with at least one chat model pulled. I mostly use `qwen2.5:14b`.
 
-### Run locally
 ```bash
 git clone https://github.com/bunnings12/botworld.git
 cd botworld
 npm install
-npm start
+node server.js
 ```
 
-Then open `http://localhost:47380` (or the port printed in the console) in your browser.
+Then open `http://localhost:47380`.
 
-## Project Structure
+### Optional settings
 
-- `server.js` — Local HTTP server and Ollama API proxy
-- `server/tasks.js` — Task queue and role execution helpers
-- `server/library.js` — Local reference library indexing and lookup
-- `public/` — Pixel-art virtual office UI, sprites, tile atlas, role definitions, and task dashboard
+| Environment variable | What it sets |
+| --- | --- |
+| `BOTWORLD_DATA_DIR` | Where LimeLab saves its data (default: `data/`) |
+| `BOTWORLD_LIBRARY_DIR` | Folder of reference documents (default: `data/library/`) |
+| `OLLAMA_HOST` | Ollama address |
+| `LIMELAB_NEWSROOM_DIR` | Folder for Journalist drafts (default: `data/newsroom/`) |
+| `LIMELAB_WATCHER_LOG` | Install watcher log (default: `data/install-watcher-log.txt`) |
+| `LIMELAB_WATCHER_SNAPSHOT` | Install watcher snapshot (default: `data/install-watcher-snapshot.json`) |
+| `BOTWORLD_CAD_PYTHON` | Python executable for CAD checks (default: `python`) |
+
+Run the log tests with `npm test`.
+
+## Project structure
+
+- `server.js` and `server/` — Local server, queue, tasks, School, Newsroom, library and Security Guard
+- `public/` — Pixel-art office and the other screens
+- `electron/` — Windows desktop app wrapper
+- `maps/` — Office maps
+- `scripts/` and `tests/` — Build scripts, backups and tests
+
+This is a cleaned-up copy of what I run at home. My chats, tasks, logs and private integrations aren't included, so the defaults point to folders inside the project.
 
 ---
 

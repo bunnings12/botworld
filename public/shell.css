@@ -1,0 +1,30 @@
+html, body { margin: 0; height: 100%; background: #070b12; overflow: hidden; }
+body { display: flex; flex-direction: column; }
+.limelab-tabs {
+  flex: 0 0 46px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  background: #0c1420;
+  border-bottom: 1px solid #1d3348;
+  font-family: "Segoe UI", sans-serif;
+}
+.limelab-name { color: #e8f6ff; font-size: 16px; margin-right: 12px; letter-spacing: 0.04em; }
+.limelab-tab {
+  appearance: none;
+  border: 1px solid #2a4660;
+  background: #122033;
+  color: #d5e7f5;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.limelab-tab.active { background: #1ec8b0; color: #04221c; border-color: #1ec8b0; font-weight: 650; }
+.limelab-frame { flex: 1 1 auto; width: 100%; border: 0; background: #070b12; }
+.limelab-frame.hidden { display: none; }
+
+#security-tab-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; background: #fb7185; color: #21060c; font-weight: 700; }
+#security-tab-badge[hidden] { display: none; }

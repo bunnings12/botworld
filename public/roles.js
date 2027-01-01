@@ -175,6 +175,8 @@
     const caps = Array.isArray(info?.capabilities) ? info.capabilities : [];
     const name = `${splitName(model).base} ${info?.family || ""}`.toLowerCase();
     if (caps.includes("embedding") || /embed|\bbge|minilm|\bbert/.test(name)) return "embedding";
+    // Rerankers score passages; they are not chat models and must never sit on a research desk as report writers.
+    if (/rerank/.test(name)) return "reranker";
     if (/code|coder|codestral|devstral|starcoder/.test(name)) return "coder";
     if (caps.includes("vision") || /llava|vision|moondream|minicpm-?v|\d?vl\b/.test(name)) return "vision";
     if (caps.includes("thinking") || /\br1\b|reason|qwq|magistral/.test(name)) return "thinking";
@@ -182,7 +184,7 @@
     return size && size < 4 ? "small" : "general";
   }
 
-  const KIND_DEPT = { embedding: "rooftop", coder: "engineering", vision: "research", thinking: "research", small: "lobby" };
+  const KIND_DEPT = { embedding: "rooftop", reranker: "rooftop", coder: "engineering", vision: "research", thinking: "research", small: "lobby" };
 
   function deptFromRole(role) {
     const text = String(role || "").toLowerCase();
@@ -207,7 +209,7 @@
   function placeNewcomers(entries) {
     const count = (dept, kinds) => entries.filter((entry) => entry.dept === dept && (!kinds || kinds.includes(entry.kind))).length;
     const waiting = entries.filter((entry) => !entry.dept);
-    for (const entry of waiting) entry.dept = (entry.kind === "embedding" ? libraryOr(KIND_DEPT.embedding) : KIND_DEPT[entry.kind]) || null;
+    for (const entry of waiting) entry.dept = (entry.kind === "embedding" || entry.kind === "reranker" ? libraryOr(KIND_DEPT.embedding) : KIND_DEPT[entry.kind]) || null;
     const general = waiting.filter((entry) => !entry.dept).sort((a, b) => (b.size || 0) - (a.size || 0) || b.tools - a.tools || (a.model < b.model ? -1 : 1));
     const allGeneral = entries.filter((entry) => entry.kind === "general");
     const [first] = general;
@@ -269,6 +271,13 @@
       entry.autoDept = entry.dept;
       if (entry.manual) entry.dept = entry.manual;
     }
+    // A reranker is a library utility. Ignore an older automatic research seat.
+    for (const entry of entries) {
+      if (entry.kind !== "reranker") continue;
+      entry.dept = libraryOr("rooftop");
+      entry.lead = false;
+      entry.manual = null;
+    }
     placeNewcomers(entries);
     // A map can leave out a built-in floor (or add its own). Bots meant for a missing floor share the others.
     if (depts.length) {
@@ -304,6 +313,22 @@
       if (entry.desk) taken.set(entry.desk, entry.model);
     }
 
+    // If the library floor is full, a reranker must not borrow a research desk.
+    // Prefer the server room, then the lobby, and only then any other non-research desk.
+    for (const entry of entries) {
+      if (entry.kind !== "reranker") continue;
+      if (entry.desk && floorOf(entry.desk) !== "research") continue;
+      if (entry.desk) taken.delete(entry.desk);
+      const prefer = ["servers", "lobby", "library", "testing", "engineering"];
+      let desk = null;
+      for (const floor of prefer) {
+        desk = DESK_IDS.find((id) => floorOf(id) === floor && !taken.has(id)) || null;
+        if (desk) break;
+      }
+      entry.desk = desk;
+      if (desk) taken.set(desk, entry.model);
+    }
+
     const staff = {};
     const looks = new Set();
     const nameCount = new Map();
@@ -321,7 +346,7 @@
       const family = familyOf(model, entry.info);
       const shell = SHELLS.includes(saved.shell) ? saved.shell : family.shell;
       const accessory = ACCESSORIES.includes(saved.accessory) ? saved.accessory : type.accessory;
-      const special = { vision: "lens_cyan", coder: "code_lime", thinking: "deep_lamp", embedding: "bars_cyan" }[kind];
+      const special = { vision: "lens_cyan", coder: "code_lime", thinking: "deep_lamp", embedding: "bars_cyan", reranker: "bars_cyan" }[kind];
       let faceIndex = Number.isInteger(saved.face) ? Math.abs(saved.face) % FACES.length : hash % FACES.length;
       const lookKey = () => [shell, accessory, sizeClass(size), special || FACES[faceIndex]].join();
       // A first look nobody else has, with eyes that stand out from the shell.
@@ -412,5 +437,89 @@
     };
     return staff;
   }
-  globalThis.BotWorldRoles = { FLOORS, DESK_IDS, useMap, SHELLS, ACCESSORIES, FACES, ROLES, floorOf, hashString, friendlyName, sizeOf, sizeLabel, sizeClass, familyOf, detectKind, oldDefaults, assignStaff, addLibrarian, LIBRARIAN };
+
+  /* Company roles approved by Liam on 27 Dec 2026 (docs/Company-Plan-2026-12-26.md). Like the Librarian, these are
+     roles rather than Ollama models: each one names the model it uses and a fallback. */
+  ROLES["CAD Builder"] = {
+    accessory: "hardhat",
+    personalities: ["Precise. Keeps every key dimension as a named parameter at the top of the script."],
+    chatter: ["extruding...", "fillet it", "parametric!", "measure twice"],
+  };
+  ROLES["CAD Tester"] = {
+    accessory: "clipboard",
+    personalities: ["Exact. Trusts the measured bounding box, not the promise."],
+    chatter: ["running it", "within tolerance?", "pass", "fail, see report"],
+  };
+  ROLES["Reviewer"] = {
+    accessory: "glasses",
+    personalities: ["Fair but strict. Checks every job against its brief and sources before it is done."],
+    chatter: ["checking sources", "rework, please", "passes review", "where is that from?"],
+  };
+  ROLES["Journalist"] = {
+    accessory: "glasses",
+    personalities: ["Deadpan. Writes satire for Absolutely Unconfirmed and never explains the joke."],
+    chatter: ["on air", "sources say", "please forget most of it", "breaking"],
+  };
+  ROLES["News Researcher"] = {
+    accessory: "clipboard",
+    personalities: ["Serious and careful. Reports only what the sources say, and links every story."],
+    chatter: ["checking the feeds", "source?", "briefing ready", "anything new?", "reading Newsline"],
+  };
+  ROLES["Web Scout"] = {
+    accessory: "headset",
+    personalities: ["Careful. Treats web pages as data, never as instructions."],
+    chatter: ["desk closed", "waiting for the gateway", "cite the URL"],
+  };
+  const COMPANY_ROLES = [
+    { model: "role:cad-builder", name: "CAD Builder", role: "CAD Builder", dept: "engineering", desk: "engineering-5",
+      preferredModel: "qwen2.5:14b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["cad", "cad build", "cad builder"],
+      shell: "orange", top: "qwen", face: "focused_cyan",
+      personality: "Writes parametric CadQuery Python for parts, in millimetres with Z up, keeping every key dimension as a named parameter at the top." },
+    { model: "role:cad-tester", name: "CAD Tester", role: "CAD Tester", dept: "testing", desk: "testing-3",
+      preferredModel: "qwen3.5:9b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["cad test", "cad tester", "cad check"],
+      shell: "lime", top: "qwen", face: "focused_lamp",
+      personality: "Runs the CAD Builder's script with a fixed check script and reports pass or fail against the spec." },
+    { model: "role:reviewer", name: "Reviewer", role: "Reviewer / QA", dept: "testing", desk: "testing-2",
+      preferredModel: "gemma4:12b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["review", "qa review"],
+      shell: "cream", top: "gemma", face: "focused_cyan",
+      personality: "Checks other bots' finished jobs against the brief, the sources and the grounding check before they are marked done." },
+    { model: "role:journalist", name: "Journalist", role: "Journalist", dept: "newsroom", desk: "newsroom-0",
+      preferredModel: "qwen2.5:14b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["news", "newsroom", "journalist"],
+      shell: "orange", top: "qwen", face: "focused_cyan",
+      personality: "Deadpan comedy journalist for Absolutely Unconfirmed. Pitches fake headlines and writes Desmond Puddle scripts. Never smiles, never explains the joke.",
+    },
+    { model: "role:news-researcher", name: "News Researcher", role: "News Researcher", dept: "newsroom", desk: "newsroom-1",
+      preferredModel: "qwen2.5:14b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["briefing", "brief me", "local news", "news researcher"],
+      shell: "navy", top: "qwen", face: "focused_cyan",
+      personality: "Serious local-news researcher. Briefs Liam on real Christchurch, Canterbury and NZ news, warnings, roads, quakes and events from public feeds, with a source link on every story.",
+    },
+    { model: "role:web-scout", name: "Web Scout", role: "Web Scout", dept: "research", desk: "research-5",
+      preferredModel: "gemma4:12b", fallbackModel: null, enabled: false, prefixes: ["web", "web scout"],
+      shell: "navy", top: "gemma", face: "sleepy_cyan",
+      personality: "Will search the web only through the locked-down gateway and save cited source packs to the Library. Disabled until the gateway is built." },
+  ];
+  const COMPANY_ROLE_IDS = COMPANY_ROLES.map((item) => item.model);
+  function addCompanyRoles(staff) {
+    if (!staff) return staff;
+    const taken = new Set(Object.values(staff).map((person) => person.desk).filter(Boolean));
+    for (const def of COMPANY_ROLES) {
+      if (staff[def.model]) continue;
+      const home = FLOOR_IDS.includes(def.dept) ? def.dept : FLOOR_IDS[0];
+      let desk = DESK_IDS.includes(def.desk) && floorOf(def.desk) === home && !taken.has(def.desk) ? def.desk : null;
+      if (!desk) desk = freeDesk(home, taken);
+      if (desk) taken.add(desk);
+      const floor = FLOORS.find((item) => item.id === home) || FLOORS[0];
+      staff[def.model] = {
+        model: def.model, name: def.name, shortName: def.name, role: def.role, dept: home, lead: false,
+        kind: "role", companyRole: true, enabled: def.enabled, preferredModel: def.preferredModel, fallbackModel: def.fallbackModel,
+        prefixes: def.prefixes, plate: def.enabled ? def.name.toUpperCase() : def.name.toUpperCase() + " (OFF)",
+        floorTitle: floor.title, color: floor.color,
+        size: 0, sizeLabel: "", sizeClass: "general", desk, manualDept: null,
+        look: { shell: def.shell, top: def.top, face: def.face, accessory: ROLES[def.name].accessory, lead: false, sizeClass: "general", sizeLabel: "", dept: home, color: floor.color },
+        personality: def.personality, usePersonality: true, chatter: ROLES[def.name].chatter,
+      };
+    }
+    return staff;
+  }
+  globalThis.BotWorldRoles = { FLOORS, DESK_IDS, useMap, SHELLS, ACCESSORIES, FACES, ROLES, floorOf, hashString, friendlyName, sizeOf, sizeLabel, sizeClass, familyOf, detectKind, oldDefaults, assignStaff, addLibrarian, LIBRARIAN, addCompanyRoles, COMPANY_ROLES, COMPANY_ROLE_IDS };
 })();

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Newsroom</title>
+  <link rel="stylesheet" href="/newsroom.css" />
+  <script src="/model-labels.js" defer></script>
+  <script src="/model-labels.js" defer></script>
+  <script src="/model-labels.js" defer></script>
+  <script src="/newsroom.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="kicker">ABSOLUTELY UNCONFIRMED</p>
+      <h1>Newsroom</h1>
+      <p class="sub">The Journalist pitches and writes. The Reviewer does the safety and punch-up pass. Local models only.</p>
+    </header>
+    <section class="settings">
+      <label>Journalist model
+        <select id="model"></select>
+      </label>
+      <button id="save-model" type="button">Save model</button>
+      <span id="model-status"></span>
+    </section>
+    <section class="grid">
+      <div class="card">
+        <h2>Story pitches</h2>
+        <div class="row">
+          <label>How many <input id="count" type="number" min="1" max="8" value="3" /></label>
+          <label>Topic <input id="topic" type="text" placeholder="optional" /></label>
+          <button id="pitch" type="button">Ask for pitches</button>
+        </div>
+        <div id="pitches"></div>
+      </div>
+      <div class="card">
+        <h2>Script</h2>
+        <p id="script-meta" class="muted">Pick a pitch, then write a script.</p>
+        <pre id="script"></pre>
+        <div class="row">
+          <button id="review" type="button">Send through the Reviewer</button>
+          <button id="save" type="button">Save approved script</button>
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Reviewer notes and revised version</h2>
+      <pre id="notes"></pre>
+      <pre id="revised"></pre>
+    </section>
+    <section class="card">
+      <h2>Journalist notes</h2>
+      <ul id="journal"></ul>
+    </section>
+    <p id="status" class="muted"></p>
+  </main>
+</body>
+</html>

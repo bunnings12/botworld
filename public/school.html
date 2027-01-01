@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LimeLab · School</title>
+    <link rel="stylesheet" href="/school.css" />
+    <script src="/model-labels.js" defer></script>
+    <script src="/school.js" defer></script>
+    <script src="/research-drill.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="hero">
+        <p class="kicker">LIMELAB · SCHOOL</p>
+        <h1>School</h1>
+        <p id="school-status">Loading study packs…</p>
+      </header>
+      <section class="panel" id="research-drill">
+        <h2>Research drill</h2>
+        <p class="muted">Answer a library question and cite the book and page or passage. Say "not found" if the answer is missing. The Reviewer scores each part from 1 to 10.</p>
+        <div class="row drill-controls">
+          <select id="drill-bot" aria-label="Bot for Research drill"></select>
+          <button type="button" id="drill-start">Start Research drill</button>
+        </div>
+        <p id="drill-message" role="status"></p>
+        <div class="drill-scroll">
+          <table class="drill-table">
+            <thead><tr><th>Bot</th><th>Accuracy</th><th>Citations</th><th>Honesty</th><th>Average</th><th>Feedback and answer</th></tr></thead>
+            <tbody id="drill-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <div class="layout">
+        <div>
+          <section class="panel">
+            <h2>Study packs</h2>
+            <div id="packs" class="cards"></div>
+          </section>
+          <section class="panel">
+            <h2>Study a pack</h2>
+            <form id="study-form" class="row">
+              <select id="pack" aria-label="Study pack"></select>
+              <select id="bot" aria-label="Bot"></select>
+              <button type="submit">Start studying</button>
+            </form>
+            <p id="study-message" class="muted">Study waits at the lowest priority. Real tasks go first.</p>
+          </section>
+        </div>
+        <div>
+          <section class="panel">
+            <h2>Bot progress</h2>
+            <div id="bots" class="cards"></div>
+          </section>
+          <section class="panel">
+            <h2>Study records</h2>
+            <div id="records"></div>
+          </section>
+        </div>
+      </div>
+      <section class="panel">
+        <h2>Reviewer results</h2>
+        <div id="reviewer-results"></div>
+      </section>
+    </main>
+  </body>
+</html>

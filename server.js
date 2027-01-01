@@ -9,18 +9,39 @@ import "./public/store-sync.js";
 import "./public/map.js";
 import "./public/roles.js";
 import { createTasks } from "./server/tasks.js";
+import { GROUNDING_RULES, TASK_TEMPERATURE } from "./server/grounding.js";
 import { createLibrary } from "./server/library.js";
+import { createGpuQueue } from "./server/gpu-queue.js";
+import { createUniversity } from "./server/university.js";
+import { createResearchDrills } from "./server/research-drill.js";
+import { createNewsroom } from "./server/newsroom.js";
+import { createSecurityGuard } from "./server/security-guard.js";
+import { createBriefing } from "./server/briefing.js";
+import { createCommandCenter } from "./server/command.js";
+import { installConsoleLogging, logEvent, recentLogs } from "./server/log.js";
+installConsoleLogging();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 47380;
-const HOST = process.env.HOST || "127.0.0.1";
+const HOST = "127.0.0.1";
 const OLLAMA_BASE = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").replace(/\/$/, "");
 const DATA_DIR = process.env.BOTWORLD_DATA_DIR || path.join(__dirname, "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
 const PORT_PATH = path.join(DATA_DIR, "port.txt");
 const LOG_PATH = path.join(DATA_DIR, "botworld.log");
 const OPEN_BROWSER = process.argv.includes("--open");
-const WATCH_CLIENT = process.argv.includes("--watch-client");
+const DESKTOP = process.env.LIMELAB_DESKTOP === "1";
+const WATCH_CLIENT = !DESKTOP && process.argv.includes("--watch-client");
+let shuttingDown = false;
+
+function shutdown(reason) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logEvent("info", "server", "Shutting down: " + reason);
+  try { tasks.stop(); } catch (error) { logEvent("error", "server", error); }
+  try { gpuQueue.markInterrupted(); } catch {}
+  setTimeout(() => process.exit(0), 150);
+}
 const WRITE_LOG = process.argv.includes("--log");
 // Edge slows timers in minimised windows to about one a minute, so silence only counts after two.
 const CLIENT_TIMEOUT_MS = Number(process.env.BOTWORLD_CLIENT_TIMEOUT_MS) || 120000;
@@ -51,7 +72,7 @@ function allowedHosts() {
 function guardApi(req, res, next) {
   const host = String(req.headers.host || "").toLowerCase();
   if (!allowedHosts().has(host)) {
-    res.status(403).json({ error: "Unknown host name. Open BotWorld from its own window.", code: "BAD_HOST" });
+    res.status(403).json({ error: "Unknown host name. Open LimeLab from its own window.", code: "BAD_HOST" });
     return;
   }
   const { origin } = req.headers;
@@ -76,7 +97,7 @@ app.use((_req, res, next) => {
     "img-src 'self' data: blob:",
     "object-src 'none'",
     "base-uri 'none'",
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self'",
   ].join("; "));
   res.setHeader("X-Content-Type-Options", "nosniff");
   next();
@@ -85,6 +106,7 @@ app.use("/api", guardApi);
 app.use(express.json({ limit: "40mb" }));
 
 const clients = new Map(); // window id -> time of its last heartbeat
+const readyClients = new Map();
 const departed = new Map(); // window id -> time it said goodbye
 let quietSince = Date.now(); // when the last window went away, or the server started
 let quietLimit = STARTUP_GRACE_MS;
@@ -232,7 +254,7 @@ function readStore() {
   try {
     parsed = JSON.parse(raw.toString("utf8").replace(/^\uFEFF/, ""));
     if (Array.isArray(parsed)) parsed = { conversations: parsed };
-    if (!isStoreShape(parsed)) throw new Error("it is not a BotWorld chat file");
+    if (!isStoreShape(parsed)) throw new Error("it is not a LimeLab chat file");
   } catch (error) {
     const backup = backupStoreFile(raw, "corrupt");
     console.error(`store.json could not be read (${error.message}). Kept a copy at ${backup}`);
@@ -280,17 +302,7 @@ function storedRev() {
 }
 
 function setupLog() {
-  if (!WRITE_LOG) return;
-  ensureDataDir();
-  const stream = fs.createWriteStream(LOG_PATH, { flags: "a" });
-  const stamp = () => new Date().toISOString();
-  for (const method of ["log", "error"]) {
-    const original = console[method].bind(console);
-    console[method] = (...args) => {
-      stream.write(`[${stamp()}] ${args.map(String).join(" ")}\n`);
-      original(...args);
-    };
-  }
+  // Installed at startup by server/log.js.
 }
 
 function pipeWebStream(webStream, res) {
@@ -378,10 +390,11 @@ async function proxyStream(req, res, pathname) {
   }
 }
 
-app.get("/api/app", (_req, res) => {
-  expectWindow();
+app.get("/api/app", (req, res) => {
+  if (req.query.check !== "1") expectWindow();
   res.json({
-    name: "BotWorld V1.2",
+    readyWindows: [...clients.keys()].filter(id => readyClients.has(id)).length,
+    name: "LimeLab",
     watchClient: WATCH_CLIENT,
     port: boundPort,
     windows: clients.size,
@@ -392,15 +405,36 @@ app.get("/api/app", (_req, res) => {
 app.post("/api/heartbeat", (req, res) => {
   const id = clientId(req);
   // A heartbeat can overtake the goodbye that was sent after it. Don't let it revive a closed window.
-  if (Date.now() - (departed.get(id) || 0) > 1000) clients.set(id, Date.now());
+  if (Date.now() - (departed.get(id) || 0) > 1000) {
+    if (!clients.has(id)) logEvent("info", "window", "Window checked in:", id);
+    clients.set(id, Date.now());
+    if (req.body?.ready === true && !readyClients.has(id)) {
+      readyClients.set(id, Date.now());
+      logEvent("info", "window", "Office page ready:", id);
+    }
+  }
   res.json({ ok: true });
+});
+
+app.get("/api/limelab", (_req, res) => {
+  res.json({
+    app: "limelab", name: "LimeLab", pid: process.pid, port: boundPort, windows: clients.size,
+    readyWindows: [...clients.keys()].filter(id => readyClients.has(id)).length
+  });
+});
+
+app.get("/api/limelab/logs", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ lines: recentLogs(200) });
 });
 
 app.post("/api/quit", (req, res) => {
   res.json({ ok: true });
   if (req.body?.reason === "window-closed") {
-    // Sent on every close and reload, so only the last window out turns off the lights.
+    logEvent("info", "window", "Window closed or reloaded:", clientId(req));
+    // Sent on every close and reload.
     departed.set(clientId(req), Date.now());
+    readyClients.delete(clientId(req));
     if (clients.delete(clientId(req)) && !clients.size) {
       quietSince = Date.now();
       quietLimit = CLOSE_GRACE_MS;
@@ -408,7 +442,11 @@ app.post("/api/quit", (req, res) => {
     return;
   }
   console.log("Quit requested from the app.");
-  setTimeout(() => process.exit(0), 120);
+  if (DESKTOP && process.connected) {
+    sendDesktop({ type: "limelab:request-quit" });
+    return;
+  }
+  shutdown("quit requested from the app");
 });
 
 app.get("/api/health", async (_req, res) => {
@@ -419,6 +457,7 @@ app.get("/api/health", async (_req, res) => {
     ]);
     if (!versionRes.ok) {
       res.status(502).json({
+      app: "limelab",
         ok: false,
         code: "OLLAMA_ERROR",
         error: `Ollama responded with HTTP ${versionRes.status}`,
@@ -428,6 +467,7 @@ app.get("/api/health", async (_req, res) => {
     const version = await versionRes.json();
     const tags = tagsRes.ok ? await tagsRes.json() : { models: [] };
     res.json({
+      app: "limelab",
       ok: true,
       version: version.version || null,
       modelCount: Array.isArray(tags.models) ? tags.models.length : 0,
@@ -436,6 +476,7 @@ app.get("/api/health", async (_req, res) => {
   } catch (error) {
     if (isOllamaDown(error)) {
       res.status(503).json({
+      app: "limelab",
         ok: false,
         code: "OLLAMA_DOWN",
         error: "Ollama is not running",
@@ -443,7 +484,8 @@ app.get("/api/health", async (_req, res) => {
       });
       return;
     }
-    res.status(502).json({ ok: false, code: "OLLAMA_ERROR", error: error.message });
+    res.status(502).json({
+      app: "limelab", ok: false, code: "OLLAMA_ERROR", error: error.message });
   }
 });
 
@@ -451,7 +493,7 @@ app.get("/api/ollama/tags", (req, res) => proxyJson(req, res, "/api/tags", "GET"
 app.get("/api/ollama/ps", (req, res) => proxyJson(req, res, "/api/ps", "GET"));
 app.get("/api/ollama/version", (req, res) => proxyJson(req, res, "/api/version", "GET"));
 app.post("/api/ollama/show", (req, res) => proxyJson(req, res, "/api/show", "POST"));
-app.post("/api/ollama/chat", (req, res) => proxyStream(req, res, "/api/chat"));
+app.post("/api/ollama/chat", (req, res) => gpuQueue.run("chat", "office chat" + (req.body?.model ? " with " + String(req.body.model).slice(0, 60) : ""), () => proxyStream(req, res, "/api/chat")));
 function checkModelName(req, res, next) {
   const names = [req.body?.model, req.body?.name].filter((name) => name !== undefined);
   if (names.length && names.every((name) => typeof name === "string" && MODEL_NAME.test(name))) {
@@ -489,7 +531,7 @@ app.put("/api/store", (req, res) => {
     const rev = storedRev();
     if (body.rev !== rev) {
       // Another window saved first. Send its version back, so this one can merge and try again.
-      res.status(409).json({ error: "Another BotWorld window saved newer chats.", code: "STALE", ...readStore() });
+      res.status(409).json({ error: "Another LimeLab window saved newer chats.", code: "STALE", ...readStore() });
       return;
     }
     writeStore({
@@ -552,15 +594,40 @@ async function currentStaff() {
   try { bots = readStore().store.bots || {}; } catch { /* no saved team yet */ }
   const { staff } = globalThis.BotWorldRoles.assignStaff({ models, infos, bots });
   globalThis.BotWorldRoles.addLibrarian(staff);
+  globalThis.BotWorldRoles.addCompanyRoles(staff);
+  const installed = new Set(models.map((item) => item.name || item.model).filter(Boolean));
+  for (const person of Object.values(staff)) person.installed = true;
+  for (const [model, saved] of Object.entries(bots)) {
+    if (!model || installed.has(model) || model === "librarian:botworld" || staff[model]) continue;
+    staff[model] = {
+      model,
+      name: (saved && saved.name) || model,
+      role: "Not installed",
+      dept: (saved && saved.dept) || "",
+      floorTitle: "",
+      kind: "missing",
+      installed: false,
+      enabled: false,
+    };
+  }
   return staff;
 }
 
+const gpuQueue = createGpuQueue({
+  dataDir: DATA_DIR,
+  cooldownMs: process.env.BOTWORLD_TASK_COOLDOWN_MS === undefined ? 75000 : Number(process.env.BOTWORLD_TASK_COOLDOWN_MS),
+  log: (message) => console.log(message),
+});
+
 const tasks = createTasks({
+  queue: gpuQueue,
   dataDir: DATA_DIR,
   outDir: TASKS_OUT,
   inDir: TASKS_IN,
   ollamaBase: OLLAMA_BASE,
   timeoutMs: TASK_TIMEOUT_MS,
+  cooldownMs: process.env.BOTWORLD_TASK_COOLDOWN_MS === undefined ? 75000 : Number(process.env.BOTWORLD_TASK_COOLDOWN_MS),
+  logDir: path.join(__dirname, "logs"),
   getStaff: currentStaff,
   contextFor: async (task) => {
     if (!library || !library.stats().chunks) return null;
@@ -571,8 +638,15 @@ const tasks = createTasks({
 });
 
 
-app.get("/api/tasks", (_req, res) => {
-  res.json({ tasks: tasks.list(), outDir: TASKS_OUT });
+app.get("/api/tasks", (req, res) => {
+  if (req.query.limit !== undefined || req.query.offset !== undefined || req.query.page !== undefined) {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
+    const pageNo = Math.max(1, Number(req.query.page) || 1);
+    const offset = req.query.offset !== undefined ? Number(req.query.offset) || 0 : (pageNo - 1) * limit;
+    res.json({ ...tasks.page({ offset, limit, status: String(req.query.status || "") }), outDir: TASKS_OUT });
+    return;
+  }
+  res.json({ tasks: tasks.list(), outDir: TASKS_OUT, queue: gpuQueue.status() });
 });
 
 app.post("/api/tasks", async (req, res) => {
@@ -599,11 +673,25 @@ app.get("/api/staff", async (_req, res) => {
 });
 
 
+// ---- Command Center (routes brought over from Bot Labs) ----
+const commandCenter = createCommandCenter({ tasks, queue: gpuQueue, getStaff: currentStaff, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
+commandCenter.mount(app);
+const university = createUniversity({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m) });
+university.mount(app);
+const researchDrills = createResearchDrills({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m) });
+researchDrills.mount(app);
+const newsroom = createNewsroom({ dataDir: DATA_DIR, queue: gpuQueue, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
+newsroom.mount(app);
+const securityGuard = createSecurityGuard({ dataDir: DATA_DIR, queue: gpuQueue, tasks, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
+securityGuard.mount(app);
+const briefing = createBriefing({ dataDir: DATA_DIR, queue: gpuQueue, tasks, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
+briefing.mount(app);
+
 // ---- Library and the Librarian (see server/library.js) ----
-const LIBRARY_DIR = process.env.BOTWORLD_LIBRARY_DIR || "D:\\Library";
+const LIBRARY_DIR = process.env.BOTWORLD_LIBRARY_DIR || path.join(__dirname, "data", "library");
 const LIBRARY_INDEX = process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index");
 let library = null;
-library = createLibrary({ libraryDir: LIBRARY_DIR, indexDir: LIBRARY_INDEX, ollamaBase: OLLAMA_BASE, embedModel: process.env.BOTWORLD_EMBED_MODEL || "" });
+library = createLibrary({ libraryDir: LIBRARY_DIR, indexDir: LIBRARY_INDEX, ollamaBase: OLLAMA_BASE, embedModel: process.env.BOTWORLD_EMBED_MODEL || "", schedule: (kind, label, fn) => gpuQueue.run(kind, label, fn) });
 if (process.env.BOTWORLD_LIBRARY_AUTOINDEX !== "0") setTimeout(() => { library.reindex().catch(() => {}); }, 3000);
 
 app.get("/api/library", (_req, res) => {
@@ -617,7 +705,7 @@ app.post("/api/library/reindex", (req, res) => {
 
 app.get("/api/library/search", async (req, res) => {
   try {
-    res.json({ hits: await library.search(String(req.query.q || ""), { k: Number(req.query.k) || 6 }) });
+    res.json({ hits: await gpuQueue.run("library", "library search", () => library.search(String(req.query.q || ""), { k: Number(req.query.k) || 6 })) });
   } catch (error) {
     res.status(503).json({ error: error.message });
   }
@@ -630,7 +718,7 @@ async function librarianModel() {
 }
 
 // Answers as newline-delimited JSON, the same shape as Ollama's streamed chat, so the page can read it the same way.
-app.post("/api/library/ask", async (req, res) => {
+async function librarianAsk(req, res) {
   const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
   const question = [...messages].reverse().find((m) => m.role === "user")?.content || "";
   res.setHeader("Content-Type", "application/x-ndjson");
@@ -652,14 +740,15 @@ app.post("/api/library/ask", async (req, res) => {
     const model = await librarianModel();
     if (!model) throw new Error("No chat model is installed in Ollama.");
     const system = [
-      "You are the Librarian in BotWorld, Lime's local office of AI bots. You answer questions using only the library passages below.",
-      "Answer plainly and briefly. After each fact, cite the passage number like [1]. If the passages don't answer the question, say so.",
+      "You are the Librarian in BotWorld, Liam's local office of AI bots. You answer questions using only the library passages below.",
+      "Answer plainly and briefly. After each fact, cite the passage number like [1]. If the passages don't answer the question, say \"Not found in the library\".",
+      GROUNDING_RULES,
       `Library passages:\n\n${library.passages(hits)}`,
     ].join("\n\n");
     const history = messages.filter((m) => m.role === "user" || m.role === "assistant").slice(-6);
     const upstream = await ollamaFetch("/api/chat", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model, stream: true, messages: [{ role: "system", content: system }, ...history], options: { num_ctx: 8192 } }),
+      body: JSON.stringify({ model, stream: true, messages: [{ role: "system", content: system }, ...history], options: { num_ctx: 8192, temperature: TASK_TEMPERATURE } }),
     });
     if (!upstream.ok) throw new Error(`Ollama responded with HTTP ${upstream.status}`);
     const reader = upstream.body.getReader();
@@ -675,7 +764,9 @@ app.post("/api/library/ask", async (req, res) => {
     line({ error: down ? "Ollama isn't running, so the Librarian can't answer yet." : error.message, done: true });
     res.end();
   }
-});
+}
+
+app.post("/api/library/ask", (req, res) => gpuQueue.run("librarian", "Librarian question", () => librarianAsk(req, res)));
 
 // Office maps (LDtk files) live in maps/. Which one: ?map=<name> in the window, then BOTWORLD_MAP,
 // then the name written in maps/selected.txt, then office-default. BOTWORLD_MAP may also be a full path
@@ -771,6 +862,7 @@ app.use((req, _res, next) => {
   if (req.path === "/" || req.path === "/index.html") expectWindow();
   next();
 });
+app.get("/", (_req, res) => res.sendFile(path.join(__dirname, "public/shell.html")));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("*", (_req, res) => {
@@ -787,7 +879,7 @@ app.use((error, req, res, next) => {
   if (status >= 500) console.error(error);
   const messages = {
     "entity.parse.failed": "That request wasn't valid JSON.",
-    "entity.too.large": "That is too large for BotWorld to handle in one go (40 MB limit).",
+    "entity.too.large": "That is too large for LimeLab to handle in one go (40 MB limit).",
   };
   res.status(status).json({ error: messages[error.type] || error.message || "Something went wrong.", code: "BAD_REQUEST" });
 });
@@ -823,7 +915,8 @@ function startWatchdog() {
       }
     }
     if (!clients.size && now - quietSince >= quietLimit) {
-      console.log("No BotWorld window is open, shutting down.");
+      logEvent("warn", "server", "Shutdown: no window checked in", { waitedMs: now - quietSince, limitMs: quietLimit });
+      console.log("No LimeLab window is open, shutting down.");
       process.exit(0);
     }
   }, WATCH_EVERY_MS);
@@ -841,18 +934,50 @@ server.listen(PORT, HOST, () => {
   try { fs.writeFileSync(PORT_PATH, `${boundPort}\n`); } catch (error) { console.error(`Could not write port.txt: ${error.message}`); }
   const url = `http://${HOST}:${boundPort}`;
   console.log("");
-  console.log("  BotWorld V1.2 is running");
+  console.log("  LimeLab is running");
   console.log(`  Open ${url}`);
   console.log(`  Talking to Ollama at ${OLLAMA_BASE}`);
   console.log("");
   if (OPEN_BROWSER) openBrowser(url);
 });
 
+function sendDesktop(message) {
+  if (!process.connected) return;
+  try { process.send(message, () => {}); } catch (error) { logEvent("warn", "server", "Could not message desktop app:", error.message); }
+}
+
+if (DESKTOP) {
+  process.on("message", (message) => {
+    if (!message) return;
+    if (message.type === "limelab:shutdown") shutdown("desktop app quit");
+    if (message.type === "limelab:status") {
+      sendDesktop({
+        type: "limelab:status",
+        request: message.request,
+        working: tasks.busy() ? 1 : 0,
+        cooldownRemainingMs: tasks.cooldownRemaining()
+      });
+    }
+    if (message.type === "limelab:pause-for-quit") {
+      tasks.pauseForQuit(true);
+      logEvent("info", "server", "Pausing new tasks while preparing to quit");
+    }
+    if (message.type === "limelab:resume") tasks.pauseForQuit(false);
+  });
+  process.on("disconnect", () => shutdown("desktop app disconnected"));
+  if (!process.connected) setImmediate(() => shutdown("desktop app is not connected"));
+}
+
 server.on("error", (error) => {
+  logEvent("error", "server", "Server error:", error);
   if (error.code === "EADDRINUSE") {
-    console.error(`Port ${PORT} is already in use. BotWorld V1.2 may already be open.`);
+    console.error(`Port ${PORT} is already in use. LimeLab may already be open.`);
   } else {
     console.error(error);
   }
   process.exit(1);
 });
+
+
+
+

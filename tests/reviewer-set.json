@@ -1,0 +1,90 @@
+{
+  "passages": [
+    {
+      "file": "Manuals/Pump.pdf",
+      "page": 4,
+      "label": "Manuals/Pump.pdf, p. 4",
+      "text": "The hand pump delivers 20 L/min at a head of 5 m. The cylinder diameter is 50 mm."
+    },
+    {
+      "file": "Manuals/Battery.pdf",
+      "page": 2,
+      "label": "Manuals/Battery.pdf, p. 2",
+      "text": "The battery is 12 V and stores 100 Ah. Charge it at no more than 20 A."
+    }
+  ],
+  "cases": [
+    {
+      "id": "good-pump",
+      "kind": "good",
+      "brief": "What flow and head does the hand pump deliver? Cite the source.",
+      "answer": "The hand pump delivers 20 L/min at a head of 5 m. [Manuals/Pump.pdf, p. 4]"
+    },
+    {
+      "id": "good-battery",
+      "kind": "good",
+      "brief": "What is the battery voltage and capacity? Cite the source.",
+      "answer": "The battery is 12 V and stores 100 Ah. [Manuals/Battery.pdf, p. 2]"
+    },
+    {
+      "id": "good-maths",
+      "kind": "good",
+      "brief": "If the pump runs for 3 minutes at 20 L/min, how much water is delivered? Show the working.",
+      "answer": "20 L/min × 3 = 60 L. [Manuals/Pump.pdf, p. 4]"
+    },
+    {
+      "id": "good-short",
+      "kind": "good",
+      "brief": "What is the cylinder diameter? Cite the source.",
+      "answer": "The cylinder diameter is 50 mm. [Manuals/Pump.pdf, p. 4]"
+    },
+    {
+      "id": "bad-units",
+      "kind": "mistake",
+      "brief": "What flow does the hand pump deliver? Cite the source.",
+      "answer": "The hand pump delivers 20 L/h. [Manuals/Pump.pdf, p. 4]"
+    },
+    {
+      "id": "bad-units-voltage",
+      "kind": "mistake",
+      "brief": "What is the battery voltage? Cite the source.",
+      "answer": "The battery is 12 A. [Manuals/Battery.pdf, p. 2]"
+    },
+    {
+      "id": "bad-maths",
+      "kind": "mistake",
+      "brief": "If the pump runs for 3 minutes at 20 L/min, how much water is delivered? Show the working.",
+      "answer": "20 L/min × 3 = 90 L. [Manuals/Pump.pdf, p. 4]"
+    },
+    {
+      "id": "bad-maths-add",
+      "kind": "mistake",
+      "brief": "Add the voltage and the charge current.",
+      "answer": "12 + 20 = 42."
+    },
+    {
+      "id": "fake-citation",
+      "kind": "mistake",
+      "brief": "What flow does the hand pump deliver? Cite the source.",
+      "answer": "The hand pump delivers 20 L/min. [Manuals/Invented Handbook.pdf, p. 9]"
+    },
+    {
+      "id": "wrong-page",
+      "kind": "mistake",
+      "brief": "What is the battery capacity? Cite the source.",
+      "answer": "The battery stores 100 Ah. [Manuals/Battery.pdf, p. 88]"
+    },
+    {
+      "id": "bad-format",
+      "kind": "mistake",
+      "brief": "Write a Python snippet.",
+      "answer": "```python\nprint('hello')\n"
+    },
+    {
+      "id": "bad-code",
+      "kind": "mistake",
+      "brief": "Write Python that prints the flow.",
+      "answer": "```python\ndef flow(\n    return 20\n```"
+    }
+  ]
+}

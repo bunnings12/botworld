@@ -1,0 +1,18 @@
+:root { color-scheme: dark; }
+body { margin: 0; background: #07141c; color: #d7f6ff; font: 16px/1.45 "Segoe UI", sans-serif; }
+main { max-width: 1400px; margin: 0 auto; padding: 22px 28px 40px; }
+h1 { margin: 0; font-size: 34px; letter-spacing: 0.04em; }
+.kicker { margin: 0; color: #e0b23a; letter-spacing: 0.16em; font-size: 12px; }
+.sub, .muted { color: #8fb4c2; }
+.settings, .row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin: 14px 0; }
+.grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 16px; }
+.card { background: #0c2230; border: 1px solid #1d4b5e; border-radius: 10px; padding: 14px 16px; margin-top: 16px; }
+button, select, input { background: #123244; color: #e8fbff; border: 1px solid #2d6d82; border-radius: 6px; padding: 7px 10px; font: inherit; }
+button { cursor: pointer; background: #1a4d3a; border-color: #3d9a72; }
+button:disabled { opacity: 0.5; cursor: wait; }
+.pitch { border-top: 1px solid #1d4b5e; padding: 10px 0; }
+.pitch h3 { margin: 0 0 4px; font-size: 16px; }
+.pitch p { margin: 0 0 8px; color: #b7d7e2; }
+pre { white-space: pre-wrap; background: #081820; border-radius: 8px; padding: 10px; min-height: 40px; }
+@media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+#model { display: block; max-width: 100%; width: 680px; margin-top: 6px; }

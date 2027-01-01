@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LimeLab · Security</title>
+<link rel="stylesheet" href="/security.css">
+<script src="/security.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+<div>
+<p class="kicker">LIMELAB · SECURITY GUARD</p>
+<h1>Security</h1>
+<p>New programs, startup items and other changes found by Install Watcher. The guard only reads these records and uses a local AI model.</p>
+</div>
+<button type="button" id="check">Refresh</button>
+</header>
+<section class="summary" aria-label="Summary">
+<div><strong id="attention">–</strong><span>Need a look</span></div>
+<div><strong id="total">–</strong><span>New items</span></div>
+<div><strong id="waiting">–</strong><span>Waiting for the guard</span></div>
+<div><strong id="snapshot">–</strong><span id="updated">Items in watcher snapshot</span></div>
+</section>
+<p id="errors" class="errors" role="alert" hidden></p>
+<div class="toolbar">
+<label for="filter">Show</label>
+<select id="filter">
+<option value="all">All items</option>
+<option value="attention">Need a look</option>
+<option value="known">Marked as known</option>
+</select>
+<span id="message" role="status"></span>
+</div>
+<section id="items" aria-label="Detected items"><p>Loading…</p></section>
+<p class="footnote">Marking an item as known hides its alert. It does not change or remove anything on your PC.</p>
+</main>
+</body>
+</html>

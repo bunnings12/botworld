@@ -790,3 +790,6 @@ input[type="range"] { width: 100%; accent-color: var(--mint); }
 .library-box { border-top: 1px solid var(--line); padding-top: 8px; }
 .library-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 #library-status { color: var(--muted); font-size: 12px; }
+
+.task-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 2px; }
+.task-pager[hidden] { display: none; }

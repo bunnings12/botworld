@@ -27,7 +27,8 @@ const HIRES_BY_FLOOR = {
   testing: ["mistral", "llama3.1:8b", "phi3"],
   rooftop: ["gemma3:4b", "phi3"],
 };
-const { FLOORS, assignStaff, addLibrarian, LIBRARIAN } = window.BotWorldRoles;
+const { FLOORS, assignStaff, addLibrarian, LIBRARIAN, addCompanyRoles, COMPANY_ROLE_IDS } = window.BotWorldRoles;
+const isVirtualBot = (name) => name === LIBRARIAN || COMPANY_ROLE_IDS.includes(name);
 
 const state = {
   ollamaOk: false,
@@ -182,8 +183,10 @@ function detectGpu() {
 // Everyone's name, role, floor, desk and look. New findings are saved, so nobody changes seats later.
 function updateStaff() {
   if (!state.models.some((model) => model.name === LIBRARIAN)) state.models.push({ name: LIBRARIAN, details: {} });
-  const { staff, changes: found } = assignStaff({ models: state.models.filter((model) => model.name !== LIBRARIAN), infos: state.modelInfo, bots: state.bots });
+  for (const id of COMPANY_ROLE_IDS) if (!state.models.some((model) => model.name === id)) state.models.push({ name: id, details: {} });
+  const { staff, changes: found } = assignStaff({ models: state.models.filter((model) => !isVirtualBot(model.name)), infos: state.modelInfo, bots: state.bots });
   addLibrarian(staff);
+  addCompanyRoles(staff);
   state.staff = staff;
   if (!saved || !Object.keys(found).length) return;
   Object.assign(state.bots, found);
@@ -421,7 +424,7 @@ async function loadStore() {
   const store = await res.json();
   if (!res.ok) throw new Error(store.error || `Chats could not be loaded (${res.status})`);
   if (store.recovered === false) {
-    showNotice("Your saved chats could not be read", `The chat file is damaged, so BotWorld opened with an empty office. Nothing was thrown away: the damaged file is kept at ${store.backup}`);
+    showNotice("Your saved chats could not be read", `The chat file is damaged, so LimeLab opened with an empty office. Nothing was thrown away: the damaged file is kept at ${store.backup}`);
   } else if (store.migrated) {
     showNotice("Your chats were updated to the current format", `The original file is kept at ${store.backup}`);
   }
@@ -484,7 +487,7 @@ function showOllamaDown(data = {}) {
   els.banner.innerHTML = `
     <div>
       <strong>Ollama isn't running</strong>
-      <p>${escapeHtml(data.hint || "Start Ollama on this PC, then retry. BotWorld talks to Ollama at localhost:11434.")}</p>
+      <p>${escapeHtml(data.hint || "Start Ollama on this PC, then retry. LimeLab talks to Ollama at localhost:11434.")}</p>
     </div>
     <button class="btn btn-primary" id="retry-ollama" type="button">Retry</button>
   `;
@@ -578,6 +581,12 @@ function openBot(modelName) {
   els.prompt.focus();
 }
 
+window.LimeLabOpenBot = openBot;
+window.LimeLabFirstChatBot = () => {
+  const models = (state.models || []).map((m) => m.name).filter((name) => name && !/embed|rerank/i.test(name) && name !== 'librarian:botworld');
+  return models.includes('qwen2.5:14b') ? 'qwen2.5:14b' : (models[0] || null);
+};
+
 function showLobby() {
   state.view = "lobby";
   persist();
@@ -616,6 +625,7 @@ function renderRoster() {
       const chats = chatCount(person.model);
       const row = document.createElement("div");
       row.className = "roster-row";
+      row.title = window.LimeLabModelLabels ? window.LimeLabModelLabels.bot(person) : "";
       row.innerHTML = `
         <button class="roster-open" type="button">
           ${avatarHtml(person.model, { size: 48 })}
@@ -628,7 +638,7 @@ function renderRoster() {
         <button class="icon-btn roster-edit" type="button" title="Edit bot" aria-label="Edit ${escapeHtml(person.name)}">✎</button>
       `;
       row.querySelector(".roster-open").addEventListener("click", () => openBot(person.model));
-      if (person.librarian) row.querySelector(".roster-edit").remove();
+      if (person.librarian || person.companyRole) row.querySelector(".roster-edit").remove();
       else row.querySelector(".roster-edit").addEventListener("click", () => openBotEditor(person.model));
       row.addEventListener("mouseenter", () => window.BotWorldOffice.point(person.model));
       row.addEventListener("mouseleave", () => window.BotWorldOffice.point(null));
@@ -924,7 +934,8 @@ function renderModelTable() {
       </div>
       <button class="btn btn-ghost delete-model" type="button">Let go</button>
     `;
-    row.querySelector(".delete-model").addEventListener("click", () => deleteModel(model.name));
+    if (COMPANY_ROLE_IDS.includes(model.name)) row.querySelector(".delete-model").remove();
+    else row.querySelector(".delete-model").addEventListener("click", () => deleteModel(model.name));
     els.modelTable.appendChild(row);
   }
 }
@@ -1108,7 +1119,18 @@ async function sendMessage({ regenerate = false } = {}) {
     showOllamaDown();
     return;
   }
-  const model = currentModel();
+  let model = currentModel();
+  if (COMPANY_ROLE_IDS.includes(model)) {
+    // Company roles are not Ollama models: chat goes to the role's model, or its fallback.
+    const person = botProfile(model);
+    const installed = state.models.map((item) => item.name);
+    const use = [person.preferredModel, person.fallbackModel].find((name) => name && installed.includes(name));
+    if (person.enabled === false || !use) {
+      toast(person.enabled === false ? `${person.name} is disabled until the web gateway is built.` : `${person.name}'s model is not installed yet.`);
+      return;
+    }
+    model = use;
+  }
   if (!model) {
     toast("Hire a bot first.");
     openHire();
@@ -1424,10 +1446,11 @@ function postJson(url, body = {}) {
 
 const windowId = uid();
 let closed = false;
+let officeReady = false;
 
 async function heartbeat() {
   if (closed) return;
-  try { await postJson("/api/heartbeat", { client: windowId }); } catch { /* closing */ }
+  try { await postJson("/api/heartbeat", { client: windowId, ready: officeReady }); } catch { /* closing */ }
 }
 
 // Lets the server stop promptly. It waits a moment first, so a reload or a second window keeps it running.
@@ -1437,13 +1460,25 @@ function sayGoodbye() {
   navigator.sendBeacon("/api/quit", new Blob([body], { type: "application/json" }));
 }
 
+window.LimeLabSaveBeforeQuit = async () => {
+  await saveNow();
+  if (saving) await saving;
+  return !saveFailed;
+};
+
 async function quitApp() {
-  if (!confirm("Quit BotWorld V1.1? The local server will stop.")) return;
+  if (window.limelabDesktop?.isDesktop) {
+    await saveNow();
+    if (saveFailed && !confirm("Your latest changes could not be saved. Quit anyway?")) return;
+    try { await postJson("/api/quit"); } catch (error) { console.error(error); }
+    return;
+  }
+  if (!confirm("Quit LimeLab? The local server will stop.")) return;
   await saveNow();
   if (saveFailed && !confirm("Your latest changes could not be saved. Quit anyway?")) return;
   closed = true;
   try { await postJson("/api/quit"); } catch { /* already stopped */ }
-  document.title = "BotWorld is closed";
+  document.title = "LimeLab is closed";
   document.getElementById("goodbye").classList.remove("hidden");
 }
 
@@ -1456,13 +1491,15 @@ async function boot() {
   await loadStore();
   const { plain } = await window.BotWorldOffice.mount(els.officeCanvas, openBot, { onHover: showOfficeTip, onVacant: openHire });
   if (plain && els.notice.classList.contains("hidden")) {
-    showNotice("The office artwork didn't load", "BotWorld is showing a plain office. Chats work as usual.", "Reload", () => location.reload());
+    showNotice("The office artwork didn't load", "LimeLab is showing a plain office. Chats work as usual.", "Reload", () => location.reload());
   }
   const map = window.BotWorldOffice.mapStatus?.();
   if (map?.warning && els.notice.classList.contains("hidden")) {
     showNotice("The office map couldn't be used", `${map.warning} Chats and bots work as usual.`);
   }
   render();
+  officeReady = true;
+  heartbeat();
   await refreshHealth();
   setInterval(() => {
     if (!state.generating) refreshHealth();
@@ -1472,8 +1509,9 @@ async function boot() {
 boot().catch((error) => {
   console.error(error);
   const offline = error instanceof TypeError && /fetch/i.test(error.message);
-  const reason = offline ? "its local server isn't answering. Open BotWorld again from its shortcut." : error.message;
-  showNotice(`BotWorld could not start: ${reason}`, "Your saved chats have not been touched.", "Try again", () => location.reload());
+  const reason = offline ? "its local server isn't answering. Open LimeLab again from its shortcut." : error.message;
+  showNotice(`LimeLab could not start: ${reason}`, "Your saved chats have not been touched.", "Try again", () => location.reload());
   els.status.textContent = "Not started";
   els.status.className = "pill down";
 });
+
