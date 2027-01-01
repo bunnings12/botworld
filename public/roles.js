@@ -484,7 +484,7 @@
       shell: "cream", top: "gemma", face: "focused_cyan",
       personality: "Checks other bots' finished jobs against the brief, the sources and the grounding check before they are marked done." },
     { model: "role:journalist", name: "Journalist", role: "Journalist", dept: "newsroom", desk: "newsroom-0",
-      preferredModel: "mag-mell:12b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["news", "newsroom", "journalist"],
+      preferredModel: "gemma4:12b", fallbackModel: "qwen2.5:14b", enabled: true, prefixes: ["news", "newsroom", "journalist"],
       shell: "orange", top: "qwen", face: "focused_cyan",
       personality: "Deadpan comedy journalist for Absolutely Unconfirmed. Pitches fake headlines and writes Desmond Puddle scripts. Never smiles, never explains the joke.",
     },

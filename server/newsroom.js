@@ -60,8 +60,8 @@ async function chatRequest(ollamaBase, model, messages, temperature, signal) {
     body: JSON.stringify({
       model,
       stream: false,
-      ...(model === JOURNALIST_MODEL ? {} : { think: false }),
-      options: { temperature, num_ctx: 8192 },
+      think: false,
+      options: { temperature, num_ctx: /^gemma4(:|$)/i.test(String(model || "")) ? 16384 : 8192 },
       messages,
     }),
     signal,

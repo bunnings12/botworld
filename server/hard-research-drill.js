@@ -427,7 +427,7 @@ export function createHardResearchDrills({ dataDir, libraryIndexDir, libraryDir 
 
   function start({ model = null, all = false } = {}) {
     const bots = all ? DRILL_BOTS : DRILL_BOTS.filter((b) => b.model === model);
-    if (!bots.length) throw fail("Choose one of the five study bots.");
+    if (!bots.length) throw fail("Choose one of the four study bots.");
     if (data.runs.some((run) => run.records.some((r) => ACTIVE.includes(r.status) && bots.some((b) => b.model === r.model)))) {
       throw fail("A Hard Research drill is already waiting or running for this bot.", 409);
     }

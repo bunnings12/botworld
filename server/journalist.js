@@ -1,5 +1,5 @@
 // Journalist defaults shared by the Newsroom, tasks and chats.
-export const JOURNALIST_MODEL = "mag-mell:12b";
+export const JOURNALIST_MODEL = "gemma4:12b";
 export const JOURNALIST_TIMEOUT_MS = 60000;
 
 export function journalistTimeoutError() {

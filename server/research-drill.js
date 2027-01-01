@@ -9,7 +9,6 @@ export const DRILL_BOTS = [
   { model: "qwen2.5:latest", name: "Qwen 2.5 7B" },
   { model: "qwen3.5:9b", name: "Qwen 3.5 9B" },
   { model: "gemma4:12b", name: "Gemma 4 12B" },
-  { model: "mag-mell:12b", name: "Mag Mell 12B" },
 ];
 
 const SOURCES = {
@@ -265,7 +264,7 @@ export function createResearchDrills({ dataDir, libraryIndexDir, ollamaBase, que
     if (all) bots = DRILL_BOTS;
     else {
       const bot = DRILL_BOTS.find((b) => b.model === model);
-      if (!bot) throw fail("Choose one of the five study bots.");
+      if (!bot) throw fail("Choose one of the four study bots.");
       bots = [bot];
     }
     const pending = data.records.filter((r) => ["queued", "answering", "grading"].includes(r.status));

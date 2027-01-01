@@ -379,6 +379,10 @@ async function proxyJournalistStream(req, res) {
   try {
     await Promise.race([stopped, (async () => {
       const { limelabRole, ...body } = req.body;
+      if (/^gemma4(:|$)/i.test(String(body.model || ""))) {
+        body.think = false;
+        body.options = { ...(body.options || {}), num_ctx: Math.max(Number(body.options?.num_ctx) || 0, 16384) };
+      }
       const upstream = await ollamaFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

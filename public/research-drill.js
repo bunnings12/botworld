@@ -13,7 +13,7 @@
     const data = await res.json();
     if (!select.options.length) {
       const preferred = select.value;
-      select.innerHTML = '<option value="all">All five study bots</option>' + data.bots.map((b) => '<option value="' + escapeHtml(b.model) + '">' + escapeHtml(window.LimeLabModelLabels.line(b.model)) + "</option>").join("");
+      select.innerHTML = '<option value="all">All four study bots</option>' + data.bots.map((b) => '<option value="' + escapeHtml(b.model) + '">' + escapeHtml(window.LimeLabModelLabels.line(b.model)) + "</option>").join("");
       if (preferred) select.value = preferred;
     }
     const html = data.bots.map((bot) => {

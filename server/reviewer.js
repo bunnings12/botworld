@@ -73,7 +73,7 @@ export function automaticChecks({ answer = "", brief = "", passages = [], cad = 
 
 export function chooseReviewModel(writer, installed = []) {
   const usable = installed.filter((name) => !/embed|rerank/i.test(name));
-  const preferred = ["gemma4:12b", "qwen2.5:14b", "qwen3.5:9b", "qwen2.5:latest", "mag-mell:12b"];
+  const preferred = ["gemma4:12b", "qwen2.5:14b", "qwen3.5:9b", "qwen2.5:latest"];
   const different = preferred.find((name) => usable.includes(name) && name !== writer) || usable.find((name) => name !== writer);
   return different || null;
 }

@@ -382,6 +382,7 @@ export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = 
               signal,
               body: JSON.stringify({
                 model, stream: false,
+                ...(/^gemma4(:|$)/i.test(String(model || "")) ? { think: false, options: { num_ctx: 16384 } } : {}),
                 messages: [
                   { role: "system", content: "You are " + person.name + (person.role ? ", the " + person.role : "") + " in LimeLab, Liam's local office of AI bots. Speak clearly and briefly." },
                   { role: "user", content: prompt.slice(0, 4000) },

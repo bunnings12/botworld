@@ -30,7 +30,7 @@
 
   function render(data) {
     if (!select.options.length) {
-      select.innerHTML = '<option value="all">All five study bots</option>' + data.bots.map((b) => '<option value="' + esc(b.model) + '">' + esc(window.LimeLabModelLabels.line(b.model)) + "</option>").join("");
+      select.innerHTML = '<option value="all">All four study bots</option>' + data.bots.map((b) => '<option value="' + esc(b.model) + '">' + esc(window.LimeLabModelLabels.line(b.model)) + "</option>").join("");
     }
     const d = data.drill;
     $("hard-drill-description").textContent = d.questions + " questions on combining sources, conflicting evidence, missing information, citation checks and false premises. " + d.timeLimitSeconds + " seconds per question; partial credit out of 10.";

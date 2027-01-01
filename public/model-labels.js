@@ -3,7 +3,6 @@
   const labels = {
     "qwen2.5:14b": { name: "Qwen 2.5 14B", tier: "★★★★ Smartest", best: "all-rounder, writing, facts" },
     "gemma4:12b": { name: "Gemma 4 12B", tier: "★★★★ Smart", best: "careful checking, reasoning" },
-    "mag-mell:12b": { name: "Mag-Mell 12B", tier: "★★★ Creative", best: "stories, jokes (shaky on facts)" },
     "qwen3.5:9b": { name: "Qwen 3.5 9B", tier: "★★★ Quick thinker", best: "reasoning, lighter jobs" },
     "qwen2.5:latest": { name: "Qwen 2.5 7B", tier: "★★ Fast", best: "simple, quick tasks" },
     "qwen2.5:7b": { name: "Qwen 2.5 7B", tier: "★★ Fast", best: "simple, quick tasks" },
