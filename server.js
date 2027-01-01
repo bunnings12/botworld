@@ -15,12 +15,14 @@ import { createGpuQueue } from "./server/gpu-queue.js";
 import { createUniversity } from "./server/university.js";
 import { createResearchDrills } from "./server/research-drill.js";
 import { createHardResearchDrills } from "./server/hard-research-drill.js";
+import { createHardResearchDrills2 } from "./server/hard-research-drill-2.js";
 import { createNewsroom } from "./server/newsroom.js";
 import { JOURNALIST_TIMEOUT_MS, journalistTimeoutError } from "./server/journalist.js";
 import { createSecurityGuard } from "./server/security-guard.js";
 import { createBriefing } from "./server/briefing.js";
 import { createCommandCenter } from "./server/command.js";
 import { installConsoleLogging, logEvent, recentLogs } from "./server/log.js";
+import { createTokenUsage } from "./server/token-usage.js";
 installConsoleLogging();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -722,6 +724,16 @@ const gpuQueue = createGpuQueue({
   log: (message) => console.log(message),
 });
 
+// Token counter: record Ollama's final stats for every model call LimeLab makes.
+const tokenUsage = createTokenUsage({
+  dataDir: DATA_DIR,
+  ollamaBase: OLLAMA_BASE,
+  getJob: () => gpuQueue.currentJob(),
+  log: (message) => console.log(message),
+});
+tokenUsage.install();
+tokenUsage.mount(app);
+
 const tasks = createTasks({
   queue: gpuQueue,
   dataDir: DATA_DIR,
@@ -785,6 +797,8 @@ const researchDrills = createResearchDrills({ dataDir: DATA_DIR, libraryIndexDir
 researchDrills.mount(app);
 const hardResearchDrills = createHardResearchDrills({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), libraryDir: process.env.BOTWORLD_LIBRARY_DIR || path.join(DATA_DIR, "library"), queue: gpuQueue, tasks, log: (m) => console.log(m) });
 hardResearchDrills.mount(app);
+const hardResearchDrills2 = createHardResearchDrills2({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), libraryDir: process.env.BOTWORLD_LIBRARY_DIR || path.join(DATA_DIR, "library"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m) });
+hardResearchDrills2.mount(app);
 const newsroom = createNewsroom({ dataDir: DATA_DIR, queue: gpuQueue, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
 newsroom.mount(app);
 const securityGuard = createSecurityGuard({ dataDir: DATA_DIR, queue: gpuQueue, tasks, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });

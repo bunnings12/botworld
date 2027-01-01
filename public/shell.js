@@ -6,6 +6,7 @@
   const newsroom = document.getElementById("view-newsroom");
   const security = document.getElementById("view-security");
   const briefing = document.getElementById("view-briefing");
+  const tokens = document.getElementById("view-tokens");
   const tabs = [...document.querySelectorAll(".limelab-tab")];
 
   function setActive(view) {
@@ -15,11 +16,14 @@
     const showNewsroom = view === "newsroom";
     const showSecurity = view === "security";
     const showBriefing = view === "briefing";
+    const showTokens = view === "tokens";
+    if (showTokens && !tokens.getAttribute("src")) tokens.src = tokens.dataset.src;
+    tokens.classList.toggle("hidden", !showTokens);
     if (showBriefing && !briefing.getAttribute("src")) briefing.src = briefing.dataset.src;
     briefing.classList.toggle("hidden", !showBriefing);
     if (showSecurity && !security.getAttribute("src")) security.src = security.dataset.src;
     security.classList.toggle("hidden", !showSecurity);
-    office.classList.toggle("hidden", showCommand || showLibrary || showSchool || showNewsroom || showSecurity || showBriefing);
+    office.classList.toggle("hidden", showCommand || showLibrary || showSchool || showNewsroom || showSecurity || showBriefing || showTokens);
     command.classList.toggle("hidden", !showCommand);
     library.classList.toggle("hidden", !showLibrary);
     school.classList.toggle("hidden", !showSchool);
@@ -67,5 +71,5 @@
   setInterval(updateSecurityBadge, 5000);
 
   const wanted = new URLSearchParams(location.search).get("view");
-  if (wanted === "command" || wanted === "library" || wanted === "school" || wanted === "newsroom" || wanted === "security" || wanted === "briefing") setActive(wanted);
+  if (wanted === "command" || wanted === "library" || wanted === "school" || wanted === "newsroom" || wanted === "security" || wanted === "briefing" || wanted === "tokens") setActive(wanted);
 })();

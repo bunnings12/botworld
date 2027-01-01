@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LimeLab · Tokens</title>
+<link rel="stylesheet" href="/tokens.css">
+<script src="/model-labels.js" defer></script>
+<script src="/tokens.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+<div>
+<p class="kicker">LIMELAB · TOKEN COUNTER</p>
+<h1>Tokens</h1>
+<p id="since">Counting since …</p>
+</div>
+<div class="range">
+<label for="range">Show</label>
+<select id="range">
+<option value="all">All time</option>
+<option value="today">Today</option>
+</select>
+<button type="button" id="refresh">Refresh</button>
+</div>
+</header>
+<p id="errors" class="errors" role="alert" hidden></p>
+<section class="summary" aria-label="Totals">
+<div><strong id="gen">–</strong><span>Tokens generated</span></div>
+<div><strong id="read">–</strong><span>Tokens read (prompts)</span></div>
+<div><strong id="calls">–</strong><span>Model calls</span></div>
+<div><strong id="tps">–</strong><span>Average tokens per second</span></div>
+</section>
+
+<div class="grid">
+<section class="card">
+<h2>Tokens per bot</h2>
+<div id="bots" class="bars"><p class="muted">Loading…</p></div>
+</section>
+<section class="card">
+<h2>By job type</h2>
+<div id="kinds" class="bars"><p class="muted">Loading…</p></div>
+</section>
+</div>
+
+<section class="card">
+<div class="card-head">
+<h2 id="timeline-title">Tokens per hour</h2>
+<div class="legend"><span class="swatch gen"></span>Generated <span class="swatch read"></span>Read</div>
+</div>
+<div id="timeline" class="chart"><p class="muted">Loading…</p></div>
+</section>
+
+<section class="card">
+<h2>Speed per model</h2>
+<table id="speed">
+<thead><tr><th>Model</th><th>Calls</th><th>Generated</th><th>Read</th><th>Tokens/sec generating</th><th>Tokens/sec reading</th></tr></thead>
+<tbody><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+</table>
+</section>
+
+<section class="card">
+<h2>Recent calls</h2>
+<table id="recent">
+<thead><tr><th>Time</th><th>Model</th><th>Job</th><th>What</th><th>Read</th><th>Generated</th><th>Tokens/sec</th><th>Seconds</th></tr></thead>
+<tbody><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+</table>
+</section>
+<p class="footnote">Counts come from Ollama's own stats after each answer. Anything the bots did before counting started can't be recovered. Library embedding calls count the text they read.</p>
+</main>
+</body>
+</html>

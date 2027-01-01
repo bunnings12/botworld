@@ -109,6 +109,8 @@ export function createGpuQueue({ dataDir, cooldownMs = 75000, log = () => {} }) 
     skipCooldown: () => { const store = inside.getStore(); if (store && store.job) store.job.skipCooldown = true; },
     busy: () => Boolean(current),
     inJob: () => Boolean(inside.getStore()),
+    // Token counter: the job this call belongs to (null outside any queued job).
+    currentJob: () => { const store = inside.getStore(); const job = store && store.job; return job ? { kind: job.kind, label: job.label } : null; },
     // Called when the server stops while a job is running, so the next start waits a full cooldown.
     markInterrupted: () => { if (current) { lastFinishedAt = Date.now(); save(false); } },
   };
