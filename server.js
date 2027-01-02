@@ -25,6 +25,7 @@ import { installConsoleLogging, logEvent, recentLogs } from "./server/log.js";
 import { createTokenUsage } from "./server/token-usage.js";
 import { calculate, runWithCalculator, findCalcRequests, createCalcLog } from "./server/calculator.js";
 import { configureSandbox, formatCodeAppendix } from "./server/sandbox.js";
+import { configureReferenceTools, formatLookupAppendix, lookupDictionary, lookupNotes } from "./server/reference-tools.js";
 installConsoleLogging();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -633,6 +634,7 @@ async function chatWithCalculator(req, res) {
     let content = out.text;
     if (out.calcs.length) content += "\n\n**Calculator working**\n" + out.calcs.map((c) => c.n + ". " + c.working.replace(/\n/g, "\n   ")).join("\n");
     content += formatCodeAppendix(out.codeRuns);
+    content += formatLookupAppendix(out.lookups);
     const final = { ...(last || {}), model: last?.model || model, created_at: last?.created_at || new Date().toISOString(), message: { role: "assistant", content }, done: true };
     if (wantsStream) {
       res.status(200);
@@ -657,6 +659,9 @@ app.post("/api/ollama/chat", (req, res) => gpuQueue.run("chat", "office chat" + 
   const plain = b.limelabRole === "role:journalist" || b.tools || b.format || b.calc === false || !Array.isArray(b.messages);
   return plain ? proxyStream(req, res, "/api/chat") : chatWithCalculator(req, res);
 }));
+
+app.get("/api/dictionary", (req, res) => res.json(lookupDictionary(String(req.query.word || ""))));
+app.get("/api/reference-notes", (req, res) => res.json(lookupNotes(String(req.query.q || ""))));
 
 // Direct calculator, for checking it and for Liam to use: POST { expression } or GET ?expression=
 function calculatorReply(req, res) {
@@ -883,6 +888,7 @@ briefing.mount(app);
 const LIBRARY_DIR = process.env.BOTWORLD_LIBRARY_DIR || path.join(__dirname, "data", "library");
 const LIBRARY_INDEX = process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index");
 let library = null;
+configureReferenceTools({ libraryDir: LIBRARY_DIR, dataDir: DATA_DIR });
 library = createLibrary({ libraryDir: LIBRARY_DIR, indexDir: LIBRARY_INDEX, ollamaBase: OLLAMA_BASE, embedModel: process.env.BOTWORLD_EMBED_MODEL || "", schedule: (kind, label, fn) => gpuQueue.run(kind, label, fn) });
 if (process.env.BOTWORLD_LIBRARY_AUTOINDEX !== "0") setTimeout(() => { library.reindex().catch(() => {}); }, 3000);
 

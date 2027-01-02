@@ -204,7 +204,7 @@ export function formatCalcAppendix(calcs) {
 }
 
 // Adds the Python sandbox to the same bot loop without changing calculator-only calls.
-export async function runWithCalculator(args) {
+async function runWithCalculatorAndCode(args) {
   if (args.sandbox === false) return runCalculatorLoop(args);
   const messages = args.addInstructions === false ? args.messages : addSandboxInstructions(args.messages);
   const codeRuns = [];
@@ -236,3 +236,15 @@ export async function runWithCalculator(args) {
 }
 
 import { MAX_CODE_RUNS, addSandboxInstructions, findCodeRequest, stripCodeRequest, runSandbox, formatCodeResult } from "./sandbox.js";
+
+import { addReferenceInstructions, wrapLookupCall } from "./reference-tools.js";
+
+// Adds offline dictionary and reference-note lookups around the existing calculator and Python tools.
+export async function runWithCalculator(args) {
+  if (args.references === false) return runWithCalculatorAndCode(args);
+  const lookups = [];
+  const messages = args.addInstructions === false ? args.messages : addReferenceInstructions(args.messages);
+  const call = wrapLookupCall(args.call, lookups, { signal: args.signal, context: args.context || {} });
+  const out = await runWithCalculatorAndCode({ ...args, messages, call });
+  return { ...out, lookups };
+}

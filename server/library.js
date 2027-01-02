@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 
 const TEXT_EXT = new Set([".pdf", ".epub", ".md", ".txt", ".markdown"]);
-const SKIP_DIRS = new Set(["_index", "reference images"]);
+const SKIP_DIRS = new Set(["_index", "reference images", "dictionaries"]);
 
 // ---------- text extraction ----------
 

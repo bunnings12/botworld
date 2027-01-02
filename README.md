@@ -67,3 +67,16 @@ To run Hard Research drill 2 with the sandbox, include "sandbox": true in the ex
 Optional extra protection: run scripts/sandbox-firewall-setup.ps1 once as Administrator to add Windows Firewall rules for the sandbox copy of Python only.
 
 This sandbox is not a virtual machine. Windows itself and some system files remain readable, and bugs in Windows or Python could still allow an escape.
+
+## Offline dictionary and reference notes
+
+Bots can write DICT: <word> (or DEFINE: <word>) to look up meanings, parts of speech, synonyms and examples. The dictionary handles plurals and other inflected forms and suggests similar spellings. Bots can write REF: <topic> (or NOTES: <topic>) to search local reference notes. Each answer allows up to five lookups, alongside CALC: and RUN_PY:.
+
+These files are separate from the app and are not included in the public source:
+- The library folder (data/library by default, or BOTWORLD_LIBRARY_DIR) contains a Dictionaries folder with the Open English WordNet 2026 archive, licences and the JSON index in its index subfolder. Additional irregular forms come from Princeton WordNet 3.0.
+- Its Reference Notes folder holds Markdown notes with sources for SI units, conversions, constants, the periodic table, maths, physics, electricity, water and solar power.
+
+Rebuild the dictionary index with:
+python scripts/build-dictionary.py <english-wordnet-2026-json.zip> <output-index-folder> --princeton <wordnet.zip>
+
+The library location can be changed with BOTWORLD_LIBRARY_DIR. Run npm run test:reference to test the lookup tools. Direct local lookups are available at /api/dictionary?word=happy and /api/reference-notes?q=solar.

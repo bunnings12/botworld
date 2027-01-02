@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { withJournalistLimit } from "./journalist.js";
 import { runWithCalculator, formatCalcAppendix } from "./calculator.js";
 import { formatCodeAppendix } from "./sandbox.js";
+import { formatLookupAppendix } from "./reference-tools.js";
 
 const execFileAsync = promisify(execFile);
 const POWER_CAP_W = 130;
@@ -414,7 +415,7 @@ export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = 
             context: { where: "command chat", model, bot: person?.name || model },
             signal,
           });
-          return (out.calcs.length ? out.text + formatCalcAppendix(out.calcs) : out.text) + formatCodeAppendix(out.codeRuns);
+          return (out.calcs.length ? out.text + formatCalcAppendix(out.calcs) : out.text) + formatCodeAppendix(out.codeRuns) + formatLookupAppendix(out.lookups);
         };
         if (isJournalist) return withJournalistLimit((signal) => converse(signal));
         const ctrl = new AbortController();

@@ -11,6 +11,7 @@ import { automaticChecks, chooseReviewModel, parseReviewVerdict, combineVerdict,
 import { createJournalistBudget, journalistTimeoutError } from "./journalist.js";
 import { runWithCalculator, formatCalcAppendix } from "./calculator.js";
 import { formatCodeAppendix } from "./sandbox.js";
+import { formatLookupAppendix } from "./reference-tools.js";
 
 const Roles = globalThis.BotWorldRoles;
 
@@ -314,7 +315,7 @@ export function createTasks({
     });
     const text = String(out.text || "").trim();
     if (!text) throw new Error("The bot sent back an empty answer.");
-    return (out.calcs.length ? text + formatCalcAppendix(out.calcs) : text) + formatCodeAppendix(out.codeRuns);
+    return (out.calcs.length ? text + formatCalcAppendix(out.calcs) : text) + formatCodeAppendix(out.codeRuns) + formatLookupAppendix(out.lookups);
   }
 
   async function askOnce(model, messages, signal, { allowEmpty = false } = {}) {
