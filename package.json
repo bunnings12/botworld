@@ -9,7 +9,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test tests/log.test.mjs", "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1"
+    "test:sandbox": "node --test tests/sandbox.test.mjs", "test": "node --test tests/log.test.mjs", "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.11.1",

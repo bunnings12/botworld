@@ -10,6 +10,7 @@ import { GROUNDING_RULES, TASK_TEMPERATURE, verifyAnswer, markUnverified, retryM
 import { automaticChecks, chooseReviewModel, parseReviewVerdict, combineVerdict, reviewPrompt } from "./reviewer.js";
 import { createJournalistBudget, journalistTimeoutError } from "./journalist.js";
 import { runWithCalculator, formatCalcAppendix } from "./calculator.js";
+import { formatCodeAppendix } from "./sandbox.js";
 
 const Roles = globalThis.BotWorldRoles;
 
@@ -308,11 +309,12 @@ export function createTasks({
       messages,
       call: (m) => askOnce(model, m, signal, { allowEmpty: true }),
       logCalc: calculator.logCalc,
-      context: { where: "task", model },
+      context: { where: "task", model, bot: model },
+      signal,
     });
     const text = String(out.text || "").trim();
     if (!text) throw new Error("The bot sent back an empty answer.");
-    return out.calcs.length ? text + formatCalcAppendix(out.calcs) : text;
+    return (out.calcs.length ? text + formatCalcAppendix(out.calcs) : text) + formatCodeAppendix(out.codeRuns);
   }
 
   async function askOnce(model, messages, signal, { allowEmpty = false } = {}) {

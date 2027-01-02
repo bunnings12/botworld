@@ -53,3 +53,17 @@ This is a cleaned-up copy of what I run at home. My chats, tasks, logs and priva
 ---
 
 Built by **Liam** ([@BuiltByLime](https://x.com/BuiltByLime)) in Christchurch, New Zealand.
+
+## Python code sandbox
+
+LimeLabs bots can write a RUN_PY: block, followed by Python code and a final END_PY line, alongside the existing CALC: tool. The result goes back to the bot, which can fix errors and run up to three times per answer.
+
+On Windows, each run uses a low-integrity AppContainer with no network capabilities, a Windows Job Object and a separate copy of Python 3.12. Limits are 512 MB of memory, 10 seconds of CPU time, 20 seconds of wall time, one process and 64 KB of output. A Python audit hook and a restricted set of modules add another layer. Each run gets a temporary folder that is deleted afterwards. If Windows isolation cannot start, the code does not run.
+
+Runs are logged to data/logs/sandbox.log. Run npm run test:sandbox on Windows to check the sandbox. The sandbox refuses to run on other operating systems.
+
+To run Hard Research drill 2 with the sandbox, include "sandbox": true in the existing POST /api/school/hard-drills-2 request. The normal drill stays unchanged so earlier scores remain comparable.
+
+Optional extra protection: run scripts/sandbox-firewall-setup.ps1 once as Administrator to add Windows Firewall rules for the sandbox copy of Python only.
+
+This sandbox is not a virtual machine. Windows itself and some system files remain readable, and bugs in Windows or Python could still allow an escape.

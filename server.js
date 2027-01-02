@@ -24,6 +24,7 @@ import { createCommandCenter } from "./server/command.js";
 import { installConsoleLogging, logEvent, recentLogs } from "./server/log.js";
 import { createTokenUsage } from "./server/token-usage.js";
 import { calculate, runWithCalculator, findCalcRequests, createCalcLog } from "./server/calculator.js";
+import { configureSandbox, formatCodeAppendix } from "./server/sandbox.js";
 installConsoleLogging();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -615,6 +616,7 @@ async function chatWithCalculator(req, res) {
       messages: Array.isArray(body.messages) ? body.messages : [],
       context: { where: "chat", model },
       logCalc: calcLog,
+      signal: abort.signal,
       call: async (messages) => {
         const noThink = body.think === undefined && /^(gemma4|qwen3\.5)(:|$)/i.test(model) ? { think: false } : {};
         const upstream = await ollamaFetch("/api/chat", {
@@ -630,6 +632,7 @@ async function chatWithCalculator(req, res) {
     });
     let content = out.text;
     if (out.calcs.length) content += "\n\n**Calculator working**\n" + out.calcs.map((c) => c.n + ". " + c.working.replace(/\n/g, "\n   ")).join("\n");
+    content += formatCodeAppendix(out.codeRuns);
     const final = { ...(last || {}), model: last?.model || model, created_at: last?.created_at || new Date().toISOString(), message: { role: "assistant", content }, done: true };
     if (wantsStream) {
       res.status(200);
@@ -799,6 +802,9 @@ const tokenUsage = createTokenUsage({
 tokenUsage.install();
 tokenUsage.mount(app);
 
+const sandboxDataDir = process.platform === "win32" && !process.env.BOTWORLD_DATA_DIR && fs.existsSync("D:\\Apps\\LimeLab")
+  ? "D:\\Apps\\LimeLab\\data" : DATA_DIR;
+configureSandbox({ dataDir: sandboxDataDir });
 const calcLog = createCalcLog({ dataDir: DATA_DIR, log: (m) => console.log(m) });
 const tasks = createTasks({
   queue: gpuQueue,
