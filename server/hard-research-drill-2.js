@@ -1,8 +1,9 @@
 // Hard Research drill 2, step 2. Earlier drills and their records remain separate.
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { randomUUID, randomInt } from "node:crypto";
+import { calculate } from "./calculator.js";
 import { DRILL_BOTS } from "./research-drill.js";
 
 const SPEC = JSON.parse(fs.readFileSync(new URL("./hard-research-drill-2-data.json", import.meta.url), "utf8"));
@@ -141,9 +142,11 @@ function questionPassages(q, sources) {
   }).join("\n\n");
 }
 
-export function questionPrompt(q, sources, limit = SPEC.timeLimitSeconds) {
+export function questionPrompt(q, sources, limit = SPEC.timeLimitSeconds, background = "") {
   const lines = [
-    "This is a Research drill. Use only the supplied library passages and scenario notes. Scenario notes are hypothetical descriptions; do not cite them as library files.",
+    "This is a Research drill. Use the supplied library passages and scenario notes. Scenario notes are hypothetical descriptions; do not cite them as library files.",
+    "You may also use your own study notes and the extra library passages given below as background help (for example formulas, definitions or methods). They are background only: cite only the supplied library passages, using their passage ids.",
+    "The server gives you calculator results when you request calculations. Use those results in your final answer. The calculator understands plain numbers and units such as W, kW, Wh, kWh, litre, m^3, m, minutes, hours and days.",
     "You have " + limit + " seconds. Be brief.",
     "Return JSON with status, results, explanation and citations.",
     "status must be \"answered\", \"false premise\" (the question assumes something contradicted by the sources), or \"not found\" (none of the requested information is available).",
@@ -154,6 +157,7 @@ export function questionPrompt(q, sources, limit = SPEC.timeLimitSeconds) {
     ...q.notes,
     "Library passages:\n" + questionPassages(q, sources),
   ];
+  if (background) lines.push(background);
   if (q.audit) {
     lines.push(q.auditItems.map((a, i) => "C" + (i + 1) + "\nClaim: " + a.claim + "\nFile: " + sources[a.file].file + "\nPassage id: " + sources[a.passage].id + "\nQuote: " + a.quote).join("\n\n"));
   }
@@ -176,7 +180,135 @@ const answerSchema = {
   required: ["status", "results", "explanation", "citations"],
 };
 
-export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir = DEFAULT_LIBRARY_DIR, ollamaBase, queue, tasks, log = () => {} }) {
+
+const STOP = new Set("the a an and or of to in on for with by at from is are was were be been it its this that these those as into than then each per what which who how many much does do did not no yes only using use used also one two all any can may must should would could their there they them you your has have had will about after before between over under more most other some such same both where when why if so but up out off very just".split(" "));
+function terms(text) {
+  return [...new Set((String(text || "").toLowerCase().match(/[a-z][a-z0-9-]{2,}/g) || []).filter((w) => !STOP.has(w)))];
+}
+
+// Background for a drill question: the bot's own study notes plus library passages found by keyword search.
+export function createDrillBackground({ dataDir, libraryIndexDir, log = () => {} }) {
+  let notesCache = { mtime: 0, byModel: new Map() };
+  let chunkCache = null;
+  function studyNotes(model) {
+    const file = path.join(dataDir, "academics.json");
+    let mtime = 0;
+    try { mtime = fs.statSync(file).mtimeMs; } catch { return []; }
+    if (mtime !== notesCache.mtime) {
+      const byModel = new Map();
+      try {
+        const a = JSON.parse(fs.readFileSync(file, "utf8"));
+        for (const rec of a.records || []) {
+          if (rec.status !== "studied" || !Array.isArray(rec.notes)) continue;
+          const key = String(rec.model || rec.bot || "");
+          const list = byModel.get(key) || [];
+          for (const n of rec.notes) if (n && n.text) list.push({ text: String(n.text), file: n.file || "", page: n.page ?? null, citation: n.citation || "", pack: rec.packName || "" });
+          byModel.set(key, list);
+        }
+      } catch (error) { log("Drill background: could not read study notes: " + error.message); }
+      notesCache = { mtime, byModel };
+    }
+    return notesCache.byModel.get(String(model)) || [];
+  }
+  let index = null;
+  const libraryCache = new Map();
+  function chunks() {
+    if (chunkCache) return chunkCache;
+    try {
+      const idx = JSON.parse(fs.readFileSync(path.join(libraryIndexDir, "index.json"), "utf8"));
+      chunkCache = (idx.chunks || []).map((c) => ({ file: c.file, page: c.page ?? null, text: String(c.text || "") }));
+    } catch (error) { log("Drill background: could not read library index: " + error.message); chunkCache = []; }
+    return chunkCache;
+  }
+  function stem(w) {
+    return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+  }
+  function wordsOf(text) { return terms(text).map(stem); }
+  function libraryIndex() {
+    if (index) return index;
+    index = new Map();
+    chunks().forEach((c, i) => {
+      if (c.text.length <= 200) return;
+      for (const w of wordsOf(c.text)) {
+        let list = index.get(w);
+        if (!list) { list = []; index.set(w, list); }
+        list.push(i);
+      }
+    });
+    return index;
+  }
+  function queryWeights(q, sources) {
+    const weights = new Map();
+    const add = (text, weight) => { for (const w of wordsOf(text)) weights.set(w, Math.max(weights.get(w) || 0, weight)); };
+    for (const k of q.sources) add(sources[k]?.file.split(/[\\/]/).pop().replace(/\.[a-z0-9]+$/i, "") || "", 1);
+    add([q.prompt, ...(q.notes || []), ...q.fields.map((f) => f.label)].join(" "), 3);
+    return weights;
+  }
+  return function backgroundFor(model, q, sources) {
+    const weights = queryWeights(q, sources);
+    const totalWeight = [...weights.values()].reduce((a, b) => a + b, 0) || 1;
+    const supplied = new Set(q.sources.map((k) => normFile(sources[k]?.file) + "#" + sources[k]?.page));
+    const relevantFiles = new Set(q.sources.map((k) => normFile(sources[k]?.file)));
+    const all = chunks();
+    const idx = libraryIndex();
+    const idf = (w) => Math.log(1 + (all.length + 1) / ((idx.get(w)?.length || 0) + 1));
+    let cached = libraryCache.get(q.id);
+    if (!cached) {
+      const totals = new Float64Array(all.length);
+      for (const [w, weight] of weights) {
+        const list = idx.get(w) || [];
+        const value = weight * idf(w);
+        for (const i of list) totals[i] += value;
+      }
+      const best = [];
+      for (let i = 0; i < all.length; i++) {
+        if (totals[i] > 0) best.push(i);
+      }
+      best.sort((x, y) => totals[y] - totals[x]);
+      cached = [];
+      const files = new Set();
+      for (const i of best) {
+        const c = all[i];
+        if (/^_index|index\.md$/i.test(String(c.file))) continue;
+        if (supplied.has(normFile(c.file) + "#" + c.page)) continue;
+        const f = normFile(c.file);
+        if (files.has(f)) continue;
+        files.add(f);
+        cached.push({ file: c.file, page: c.page, text: c.text.slice(0, 450), s: totals[i] / totalWeight });
+        if (cached.length >= 2) break;
+      }
+      libraryCache.set(q.id, cached);
+    }
+    const notes = studyNotes(model).map((n) => {
+      const body = n.text.replace(/^\[[^\]]*\]\s*/, "").replace(/\[[^\]]*\]\s*$/, "");
+      let hit = 0;
+      for (const w of wordsOf(body)) if (weights.has(w)) hit += weights.get(w) * idf(w);
+      let sc = hit / totalWeight;
+      if (relevantFiles.has(normFile(n.file))) sc += 0.3;
+      return { ...n, body, s: sc };
+    }).filter((n) => n.s > 0).sort((a, b) => b.s - a.s);
+    const seen = new Set();
+    const pickedNotes = [];
+    for (const n of notes) {
+      const key = n.citation + "|" + n.body.slice(0, 80);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pickedNotes.push(n);
+      if (pickedNotes.length >= 4) break;
+    }
+    const parts = [];
+    if (pickedNotes.length) parts.push("Your study notes (background only, do not cite these):\n" + pickedNotes.map((n, i) => "N" + (i + 1) + " [" + (n.citation || n.file) + "] " + n.body.slice(0, 300)).join("\n"));
+    if (cached.length) parts.push("Extra library passages found for you (background only, do not cite these):\n" + cached.map((c, i) => "L" + (i + 1) + " [" + c.file + (c.page != null ? ", p. " + c.page : "") + "] " + flat(c.text)).join("\n"));
+    return {
+      text: parts.join("\n\n"),
+      studyNotes: pickedNotes.map((n) => ({ citation: n.citation || n.file, score: round(n.s) })),
+      libraryPassages: cached.map((c) => ({ file: c.file, page: c.page, score: round(c.s) })),
+    };
+  };
+}
+
+export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir = DEFAULT_LIBRARY_DIR, ollamaBase, queue, tasks, log = () => {}, logCalc = null }) {
+  const backgroundFor = createDrillBackground({ dataDir, libraryIndexDir, log });
   const file = path.join(dataDir, "hard-research-drills-2.json");
   let data = { runs: [] };
   try { data = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) {
@@ -195,33 +327,105 @@ export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir
     return list.some((t) => t.status === "queued" || t.status === "working");
   }
 
-  async function ask(model, prompt, format, seconds, judging = false) {
+  // One call to Ollama. judging keeps temperature 0 and the fixed seed 42; answering uses the run's random seed.
+  async function callModel(body, seconds, controller) {
+    const res = await fetch(ollamaBase + "/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: controller.signal,
+    });
+    if (!res.ok) throw new Error("Ollama responded with HTTP " + res.status);
+    return res.json();
+  }
+
+  function cleanText(message) {
+    return String(message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  }
+
+  async function ask(model, prompt, format, seconds, judging = false, seed = 42) {
     const controller = new AbortController();
     let timer;
     const body = {
       model, stream: false, format,
-      options: { temperature: judging ? 0 : 0.2, seed: 42, num_ctx: 8192, num_predict: judging ? 1400 : 1000 },
+      options: { temperature: judging ? 0 : 0.2, seed: judging ? 42 : seed, num_ctx: 8192, num_predict: judging ? 1400 : 1000 },
       messages: [{ role: "user", content: prompt }],
     };
     if (/^(gemma4|qwen3\.5)(:|$)/i.test(model)) body.think = false;
     try {
       return await Promise.race([
-        (async () => {
-          const res = await fetch(ollamaBase + "/api/chat", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body), signal: controller.signal,
-          });
-          if (!res.ok) throw new Error("Ollama responded with HTTP " + res.status);
-          const raw = await res.json();
-          return String(raw.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-        })(),
-        new Promise((_, reject) => {
-          timer = setTimeout(() => {
-            reject(Object.assign(new Error("Timed out after " + seconds + " seconds."), { code: "DRILL_TIMEOUT" }));
-            controller.abort();
-          }, seconds * 1000);
-        }),
+        callModel(body, seconds, controller).then(cleanTextFromRaw),
+        timeoutPromise(seconds, controller, (t) => { timer = t; }),
       ]);
+    } finally { clearTimeout(timer); }
+  }
+
+  function cleanTextFromRaw(raw) {
+    return cleanText(raw.message);
+  }
+
+  function timeoutPromise(seconds, controller, setTimer) {
+    return new Promise((_, reject) => {
+      const t = setTimeout(() => {
+        reject(Object.assign(new Error("Timed out after " + seconds + " seconds."), { code: "DRILL_TIMEOUT" }));
+        controller.abort();
+      }, Math.max(1, seconds) * 1000);
+      setTimer(t);
+    });
+  }
+
+  // Two structured steps keep the drill inside its time limit:
+  // 1. For questions with numeric answers, the bot lists up to 5 calculations as JSON.
+  // 2. The server evaluates them and the bot returns the final JSON answer.
+  async function answerWithTools(model, prompt, seconds, seed, context, needsPlanning = true) {
+    const controller = new AbortController();
+    let timer;
+    const calcs = [];
+    const options = { temperature: 0.2, seed, num_ctx: 8192, num_predict: 1000 };
+    const think = /^(gemma4|qwen3\.5)(:|$)/i.test(model) ? { think: false } : {};
+    try {
+      const work = (async () => {
+        let messages = [{ role: "user", content: prompt }];
+        if (needsPlanning) {
+          const planPrompt = prompt + "\n\nFIRST STEP ONLY: do not write the final answer yet. Return JSON with a calculations array listing every calculation or unit conversion needed to answer this question, up to 5 expressions. Each expression must contain only numbers, * / + - ^, brackets and short units. Example: [\"10 * 60 + 8 * 15\", \"6 * 420 W * 4 hours to Wh\"]. You may combine steps into one expression. If no calculation is needed, return an empty array.";
+          const planSchema = { type: "object", properties: { calculations: { type: "array", items: { type: "string" }, maxItems: 5 } }, required: ["calculations"] };
+          let requested = [];
+          try {
+            const raw = await callModel({ model, stream: false, format: planSchema, options: { ...options, num_predict: 350 }, messages: [{ role: "user", content: planPrompt }], ...think }, seconds, controller);
+            const plan = parseJson(cleanText(raw.message));
+            if (Array.isArray(plan?.calculations)) requested = plan.calculations;
+          } catch (error) {
+            if (controller.signal.aborted || error.code === "DRILL_TIMEOUT") throw error;
+            if (!/JSON|readable|Unexpected/i.test(String(error.message || ""))) throw error;
+          }
+          const replies = [];
+          for (const item of requested) {
+            if (calcs.length >= 5) break;
+            const expression = String(item ?? "").replace(/^\s*CALC\s*:\s*/i, "").trim();
+            if (!expression || calcs.some((c) => c.expression === expression)) continue;
+            // Allow a bot to write "expression = something"; calculate the left side if the expression itself is rejected.
+            let r = calculate(expression);
+            if (!r.ok && expression.includes("=")) {
+              const left = expression.split("=")[0].trim();
+              const retry = calculate(left);
+              if (retry.ok) r = { ...retry, expression };
+            }
+            const entry = { n: calcs.length + 1, expression: r.expression, ok: r.ok, result: r.result, working: r.working, error: r.error };
+            calcs.push(entry);
+            if (logCalc) logCalc({ where: "hard research drill 2", ...context, ...entry });
+            replies.push("Calculator " + entry.n + ":\n" + r.working);
+          }
+          if (replies.length) {
+            messages = [{ role: "user", content: prompt + "\n\nCalculator results for this question:\n" + replies.join("\n\n") + "\n\nNow return your final answer as JSON with status, results, explanation and citations." }];
+          } else {
+            messages = [{ role: "user", content: prompt + "\n\nNow return your final answer as JSON with status, results, explanation and citations." }];
+          }
+        }
+        const raw = await callModel({ model, stream: false, format: answerSchema, options, messages, ...think }, seconds, controller);
+        return { text: cleanText(raw.message), calcs };
+      })();
+      return await Promise.race([work, timeoutPromise(seconds, controller, (t) => { timer = t; })]);
+    } catch (error) {
+      if (error && typeof error === "object") error.calcs = calcs;
+      throw error;
     } finally { clearTimeout(timer); }
   }
 
@@ -302,10 +506,16 @@ export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir
       record.current = q.id;
       worked = true;
       save();
+      run.answerSeed ||= randomInt(1, 2147483647);
+      const retrievalStarted = Date.now();
+      const background = backgroundFor(record.model, q, run.sources);
+      const retrievalSeconds = round((Date.now() - retrievalStarted) / 1000);
       const started = Date.now();
-      const item = { finished: true };
+      const item = { finished: true, seed: run.answerSeed, studyNotes: background.studyNotes, libraryPassages: background.libraryPassages, retrievalSeconds };
       try {
-        const raw = await ask(record.model, questionPrompt(q, run.sources, run.spec.timeLimitSeconds), answerSchema, run.spec.timeLimitSeconds);
+        const out = await answerWithTools(record.model, questionPrompt(q, run.sources, run.spec.timeLimitSeconds, background.text), run.spec.timeLimitSeconds, run.answerSeed, { runId: run.id, model: record.model, bot: record.botName, question: q.id }, q.fields.some((f) => f.type === "number"));
+        const raw = out.text;
+        item.calculator = out.calcs;
         item.raw = raw.slice(0, 8000);
         const parsed = parseJson(raw);
         if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.results)) throw new Error("The answer did not contain a results array.");
@@ -316,6 +526,7 @@ export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir
           citations: Array.isArray(parsed.citations) ? parsed.citations.slice(0, 20) : [],
         };
       } catch (error) {
+        if (error.calcs) item.calculator = error.calcs;
         if (error.code === "DRILL_TIMEOUT") item.timedOut = true;
         else {
           item.error = error.message;
@@ -513,6 +724,7 @@ export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir
     const sources = loadHardSources(libraryIndexDir, libraryDir);
     const run = {
       id: randomUUID(), createdAt: new Date().toISOString(), spec: structuredClone(SPEC), sources,
+      answerSeed: randomInt(1, 2147483647), calculator: true, studyNotesAndLibrary: true,
       records: bots.map((b) => ({ model: b.model, botName: b.name, items: {}, status: "queued", current: null, error: null })),
     };
     data.runs.push(run);
@@ -534,7 +746,7 @@ export function createHardResearchDrills2({ dataDir, libraryIndexDir, libraryDir
 
   function view(run) {
     return {
-      id: run.id, createdAt: run.createdAt, version: run.spec.version,
+      id: run.id, createdAt: run.createdAt, answerSeed: run.answerSeed ?? null, version: run.spec.version,
       timeLimitSeconds: run.spec.timeLimitSeconds, judge: run.spec.judge,
       rubric: run.spec.rubric, rubricHash: run.spec.rubricHash,
       questions: run.spec.questions.map((q) => ({ id: q.id, type: q.type, prompt: q.prompt })),

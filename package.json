@@ -16,6 +16,7 @@
     "dompurify": "^3.2.6",
     "express": "^4.21.2",
     "marked": "^15.0.12",
+    "mathjs": "^15.3.0",
     "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {},

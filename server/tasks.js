@@ -9,6 +9,7 @@ import "../public/roles.js";
 import { GROUNDING_RULES, TASK_TEMPERATURE, verifyAnswer, markUnverified, retryMessage, checkNotFound } from "./grounding.js";
 import { automaticChecks, chooseReviewModel, parseReviewVerdict, combineVerdict, reviewPrompt } from "./reviewer.js";
 import { createJournalistBudget, journalistTimeoutError } from "./journalist.js";
+import { runWithCalculator, formatCalcAppendix } from "./calculator.js";
 
 const Roles = globalThis.BotWorldRoles;
 
@@ -123,6 +124,7 @@ export function createTasks({
   rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   cadPython = process.env.BOTWORLD_CAD_PYTHON || "python",
   reviewGate = process.env.BOTWORLD_REVIEW_GATE !== "0", maxReviewRounds = 2,
+  calculator = null,
 }) {
   const cadRoot = path.join(rootDir, "workshop", "cad");
   const cadChecker = path.join(rootDir, "scripts", "cad_check.py");
@@ -299,7 +301,21 @@ export function createTasks({
     }
   }
 
+  // Calculator: the bot may write "CALC: <expression>" lines; the server works them out and asks again.
   async function ask(model, messages, signal) {
+    if (!calculator) return askOnce(model, messages, signal);
+    const out = await runWithCalculator({
+      messages,
+      call: (m) => askOnce(model, m, signal, { allowEmpty: true }),
+      logCalc: calculator.logCalc,
+      context: { where: "task", model },
+    });
+    const text = String(out.text || "").trim();
+    if (!text) throw new Error("The bot sent back an empty answer.");
+    return out.calcs.length ? text + formatCalcAppendix(out.calcs) : text;
+  }
+
+  async function askOnce(model, messages, signal, { allowEmpty = false } = {}) {
     const res = await fetch(`${ollamaBase}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

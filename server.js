@@ -23,6 +23,7 @@ import { createBriefing } from "./server/briefing.js";
 import { createCommandCenter } from "./server/command.js";
 import { installConsoleLogging, logEvent, recentLogs } from "./server/log.js";
 import { createTokenUsage } from "./server/token-usage.js";
+import { calculate, runWithCalculator, findCalcRequests, createCalcLog } from "./server/calculator.js";
 installConsoleLogging();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -598,7 +599,71 @@ app.get("/api/ollama/tags", (req, res) => proxyJson(req, res, "/api/tags", "GET"
 app.get("/api/ollama/ps", (req, res) => proxyJson(req, res, "/api/ps", "GET"));
 app.get("/api/ollama/version", (req, res) => proxyJson(req, res, "/api/version", "GET"));
 app.post("/api/ollama/show", (req, res) => proxyJson(req, res, "/api/show", "POST"));
-app.post("/api/ollama/chat", (req, res) => gpuQueue.run("chat", "office chat" + (req.body?.model ? " with " + String(req.body.model).slice(0, 60) : ""), () => proxyStream(req, res, "/api/chat")));
+// Office chat with the calculator. The reply is buffered so that "CALC: <expression>" lines can be
+// worked out by the server before the bot writes its final answer. The reply is then sent back in the
+// same shape Ollama would use (streamed newline-delimited JSON, or one JSON object).
+async function chatWithCalculator(req, res) {
+  const body = { ...(req.body ?? {}) };
+  const model = String(body.model || "");
+  const wantsStream = body.stream !== false;
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableEnded) abort.abort(); };
+  res.on("close", onClose);
+  let last = null;
+  try {
+    const out = await runWithCalculator({
+      messages: Array.isArray(body.messages) ? body.messages : [],
+      context: { where: "chat", model },
+      logCalc: calcLog,
+      call: async (messages) => {
+        const noThink = body.think === undefined && /^(gemma4|qwen3\.5)(:|$)/i.test(model) ? { think: false } : {};
+        const upstream = await ollamaFetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...body, ...noThink, messages, stream: false }),
+          signal: abort.signal,
+        });
+        if (!upstream.ok) throw Object.assign(new Error("Ollama responded with HTTP " + upstream.status), { status: upstream.status });
+        last = await upstream.json();
+        return String(last.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+      },
+    });
+    let content = out.text;
+    if (out.calcs.length) content += "\n\n**Calculator working**\n" + out.calcs.map((c) => c.n + ". " + c.working.replace(/\n/g, "\n   ")).join("\n");
+    const final = { ...(last || {}), model: last?.model || model, created_at: last?.created_at || new Date().toISOString(), message: { role: "assistant", content }, done: true };
+    if (wantsStream) {
+      res.status(200);
+      res.setHeader("Content-Type", "application/x-ndjson");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.end(JSON.stringify(final) + "\n");
+    } else {
+      res.status(200).json(final);
+    }
+  } catch (error) {
+    if (abort.signal.aborted) { if (!res.headersSent) res.status(499).end(); return; }
+    if (isOllamaDown(error)) return sendOllamaDown(res);
+    if (!res.headersSent) res.status(error.status || 502).json({ error: error.message || "Could not reach Ollama" });
+    else res.end();
+  } finally {
+    res.off("close", onClose);
+  }
+}
+
+app.post("/api/ollama/chat", (req, res) => gpuQueue.run("chat", "office chat" + (req.body?.model ? " with " + String(req.body.model).slice(0, 60) : ""), () => {
+  const b = req.body || {};
+  const plain = b.limelabRole === "role:journalist" || b.tools || b.format || b.calc === false || !Array.isArray(b.messages);
+  return plain ? proxyStream(req, res, "/api/chat") : chatWithCalculator(req, res);
+}));
+
+// Direct calculator, for checking it and for Liam to use: POST { expression } or GET ?expression=
+function calculatorReply(req, res) {
+  const expression = String((req.body && req.body.expression) ?? req.query.expression ?? "");
+  const result = calculate(expression);
+  calcLog({ where: "direct", expression: result.expression, ok: result.ok, result: result.result, working: result.working, error: result.error });
+  res.json(result);
+}
+app.post("/api/calculator", calculatorReply);
+app.get("/api/calculator", calculatorReply);
 function checkModelName(req, res, next) {
   const names = [req.body?.model, req.body?.name].filter((name) => name !== undefined);
   if (names.length && names.every((name) => typeof name === "string" && MODEL_NAME.test(name))) {
@@ -734,6 +799,7 @@ const tokenUsage = createTokenUsage({
 tokenUsage.install();
 tokenUsage.mount(app);
 
+const calcLog = createCalcLog({ dataDir: DATA_DIR, log: (m) => console.log(m) });
 const tasks = createTasks({
   queue: gpuQueue,
   dataDir: DATA_DIR,
@@ -750,6 +816,7 @@ const tasks = createTasks({
     if (context?.sources?.length) task.sources = context.sources;
     return context;
   },
+  calculator: { logCalc: (entry) => calcLog(entry) },
 });
 
 
@@ -789,7 +856,7 @@ app.get("/api/staff", async (_req, res) => {
 
 
 // ---- Command Center (routes brought over from Bot Labs) ----
-const commandCenter = createCommandCenter({ tasks, queue: gpuQueue, getStaff: currentStaff, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
+const commandCenter = createCommandCenter({ tasks, queue: gpuQueue, getStaff: currentStaff, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m), calculator: { logCalc: (entry) => calcLog(entry) } });
 commandCenter.mount(app);
 const university = createUniversity({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m) });
 university.mount(app);
@@ -797,7 +864,7 @@ const researchDrills = createResearchDrills({ dataDir: DATA_DIR, libraryIndexDir
 researchDrills.mount(app);
 const hardResearchDrills = createHardResearchDrills({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), libraryDir: process.env.BOTWORLD_LIBRARY_DIR || path.join(DATA_DIR, "library"), queue: gpuQueue, tasks, log: (m) => console.log(m) });
 hardResearchDrills.mount(app);
-const hardResearchDrills2 = createHardResearchDrills2({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), libraryDir: process.env.BOTWORLD_LIBRARY_DIR || path.join(DATA_DIR, "library"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m) });
+const hardResearchDrills2 = createHardResearchDrills2({ dataDir: DATA_DIR, libraryIndexDir: process.env.BOTWORLD_LIBRARY_INDEX || path.join(DATA_DIR, "library-index"), libraryDir: process.env.BOTWORLD_LIBRARY_DIR || path.join(DATA_DIR, "library"), ollamaBase: OLLAMA_BASE, queue: gpuQueue, tasks, log: (m) => console.log(m), logCalc: (entry) => calcLog(entry) });
 hardResearchDrills2.mount(app);
 const newsroom = createNewsroom({ dataDir: DATA_DIR, queue: gpuQueue, ollamaBase: OLLAMA_BASE, log: (m) => console.log(m) });
 newsroom.mount(app);

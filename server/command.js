@@ -6,11 +6,12 @@ import { readFile } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
 import { withJournalistLimit } from "./journalist.js";
+import { runWithCalculator, formatCalcAppendix } from "./calculator.js";
 
 const execFileAsync = promisify(execFile);
 const POWER_CAP_W = 130;
 
-export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = () => {} }) {
+export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = () => {}, calculator = null }) {
   const OLLAMA = ollamaBase;
   const HEARTH = "http://127.0.0.1:4850";
   const SOUTHERN_PULSE_DEFAULT = "http://127.0.0.1:4800";
@@ -300,6 +301,33 @@ export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = 
     };
   }
 
+  // Calculator for Command Center chat: the bot may write "CALC: <expression>" lines.
+  async function commandAsk(model, messages, signal, journalist) {
+    const upstream = await fetch(OLLAMA + "/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        model, stream: false,
+        ...(journalist && /^gemma4(:|$)/i.test(String(model || "")) ? { think: false, options: { num_ctx: 16384 } } : {}),
+        messages,
+      }),
+    });
+    if (!upstream.ok) throw new Error("Ollama responded with HTTP " + upstream.status);
+    const raw = await upstream.text();
+    let text = "";
+    try {
+      const data = JSON.parse(raw);
+      text = String(data.message?.content || data.response || "");
+    } catch {
+      for (const line of raw.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try { text += String(JSON.parse(line).message?.content || ""); } catch { /* skip a broken line */ }
+      }
+    }
+    return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  }
+
   function mount(app) {
     const wrap = (fn) => async (req, res) => {
       try { await fn(req, res); }
@@ -374,65 +402,22 @@ export function createCommandCenter({ tasks, queue, getStaff, ollamaBase, log = 
       if (!model || !names.includes(model)) model = names.includes("qwen2.5:14b") ? "qwen2.5:14b" : names.find((n) => !/embed/i.test(n));
       if (!model) { res.status(503).json({ error: "No chat model is installed in Ollama." }); return; }
       const reply = await queue.run("chat", "Command Center chat with " + (person?.name || botId), async () => {
-        if (isJournalist) {
-          return withJournalistLimit(async (signal) => {
-            const upstream = await fetch(OLLAMA + "/api/chat", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              signal,
-              body: JSON.stringify({
-                model, stream: false,
-                ...(/^gemma4(:|$)/i.test(String(model || "")) ? { think: false, options: { num_ctx: 16384 } } : {}),
-                messages: [
-                  { role: "system", content: "You are " + person.name + (person.role ? ", the " + person.role : "") + " in LimeLab, Liam's local office of AI bots. Speak clearly and briefly." },
-                  { role: "user", content: prompt.slice(0, 4000) },
-                ],
-              }),
-            });
-            if (!upstream.ok) throw new Error("Ollama responded with HTTP " + upstream.status);
-            const raw = await upstream.text();
-            let text = "";
-            try {
-              const data = JSON.parse(raw);
-              text = String(data.message?.content || data.response || "");
-            } catch {
-              for (const line of raw.split("\n")) {
-                if (!line.trim()) continue;
-                try { text += JSON.parse(line).message?.content || ""; } catch { /* skip a broken line */ }
-              }
-            }
-            return text;
+        const system = "You are " + (person?.name || "a bot") + (person?.role ? ", the " + person.role : "") + " in LimeLab, Liam's local office of AI bots. Speak clearly and briefly.";
+        const baseMessages = [{ role: "system", content: system }, { role: "user", content: prompt.slice(0, 4000) }];
+        const converse = async (signal) => {
+          if (!calculator) return commandAsk(model, baseMessages, signal, isJournalist);
+          const out = await runWithCalculator({
+            messages: baseMessages,
+            call: (messages) => commandAsk(model, messages, signal, isJournalist),
+            logCalc: calculator.logCalc,
+            context: { where: "command chat", model },
           });
-        }
+          return out.calcs.length ? out.text + formatCalcAppendix(out.calcs) : out.text;
+        };
+        if (isJournalist) return withJournalistLimit((signal) => converse(signal));
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 5 * 60 * 1000);
-        try {
-          const upstream = await fetch(OLLAMA + "/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: ctrl.signal,
-            body: JSON.stringify({
-              model, stream: false,
-              messages: [
-                { role: "system", content: "You are " + (person?.name || "a bot") + (person?.role ? ", the " + person.role : "") + " in LimeLab, Liam's local office of AI bots. Speak clearly and briefly." },
-                { role: "user", content: prompt.slice(0, 4000) },
-              ],
-            }),
-          });
-          if (!upstream.ok) throw new Error("Ollama responded with HTTP " + upstream.status);
-          const raw = await upstream.text();
-          let text = "";
-          try {
-            const data = JSON.parse(raw);
-            text = String(data.message?.content || data.response || "");
-          } catch {
-            for (const line of raw.split(/\r?\n/)) {
-              if (!line.trim()) continue;
-              try { text += String(JSON.parse(line).message?.content || ""); } catch { /* skip a broken line */ }
-            }
-          }
-          return text;
-        } finally { clearTimeout(timer); }
+        try { return await converse(ctrl.signal); } finally { clearTimeout(timer); }
       });
       res.json({ sample: false, text: reply || "The reply was empty.", model });
     }));
